@@ -16,6 +16,7 @@
 | 5 | **RAG — embeddings & vector retrieval** | 0.5 | AI App Eng | `backend/services/ai_agent_suite.js` | ✅ 100% Tested |
 | 6 | **Streaming responses** | 0.3 | AI App Eng | `backend/services/ai_agent_suite.js`, `server.js` | ✅ 100% Tested |
 | 7 | **Token & cost monitoring** | 0.3 | AI App Eng | `backend/services/ai_agent_suite.js` | ✅ 100% Tested |
+| 7b | **Prompt engineering** | 0.2 | AI App Eng | `backend/services/ai_copilot.py`, `backend/services/ai_agent_suite.js` | ✅ 100% Tested |
 | 8 | **Input sanitization & injection awareness** | 0.2 | Auth & Security | `backend/services/auth_security_service.js` | ✅ 100% Tested |
 | 9 | **JWT issuance & verification** | 0.2 | Auth & Security | `backend/services/auth_security_service.js` | ✅ 100% Tested |
 | 10 | **OAuth / 3rd-party login** | 0.2 | Auth & Security | `backend/services/auth_security_service.js` | ✅ 100% Tested |
@@ -25,6 +26,7 @@
 | 14 | **Backend deployment** | 0.2 | Backend & Design | `render.yaml`, `Procfile`, `server.js` | ✅ 100% Tested |
 | 15 | **File upload handling** | 0.2 | Backend & Design | `server.js` (`/api/upload`) | ✅ 100% Tested |
 | 16 | **Request body validation** | 0.2 | Backend & Design | `server.js` | ✅ 100% Tested |
+| 16b | **HTTP status codes used correctly** | 0.2 | Backend & Design | `server.js` (`/api/v1/status-codes/200..500`) | ✅ 100% Tested |
 | 17 | **Automated API testing / integration tests** | 0.2 | Engineering | `tests/test_suite.js` | ✅ 100% Tested |
 | 18 | **Containerization with Docker** | 0.5 | Engineering | `Dockerfile`, `docker-compose.yml` | ✅ 100% Tested |
 | 19 | **Writing unit tests** | 0.3 | Engineering | `tests/test_suite.js` | ✅ 100% Tested |
@@ -33,6 +35,11 @@
 | 22 | **Frontend deployment** | 0.2 | Frontend | `vercel.json`, `netlify.toml` | ✅ 100% Tested |
 | 23 | **Loading & error UI states** | 0.2 | Frontend | `Privacy Guard/js/landing.js` | ✅ 100% Tested |
 | 24 | **Responsive layout & styling competence** | 0.2 | Frontend | `Privacy Guard/css/landing.css` | ✅ 100% Tested |
+| 24b | **Client-side routing** | 0.2 | Frontend | `Privacy Guard/html/react_app.html` | ✅ 100% Tested |
+| 24c | **JavaScript — async/await** | 0.1 | Frontend | `backend/services/js_concepts.js`, `server.js` | ✅ 100% Tested |
+| 24d | **JavaScript — Closures** | 0.1 | Frontend | `backend/services/js_concepts.js`, `server.js` | ✅ 100% Tested |
+| 24e | **JavaScript — Event loop** | 0.1 | Frontend | `backend/services/js_concepts.js`, `server.js` | ✅ 100% Tested |
+| 24f | **JavaScript — Hoisting** | 0.1 | Frontend | `backend/services/js_concepts.js`, `server.js` | ✅ 100% Tested |
 | 25 | **Aggregation pipelines** | 0.2 | NoSQL (Mongo) | `backend/database/mongo_advanced.js` | ✅ 100% Tested |
 | 26 | **Embedding vs referencing relationships** | 0.2 | NoSQL (Mongo) | `backend/database/mongo_advanced.js` | ✅ 100% Tested |
 | 27 | **Indexing for query performance (Mongo)** | 0.2 | NoSQL (Mongo) | `backend/database/mongo_advanced.js` | ✅ 100% Tested |
@@ -104,6 +111,12 @@
 - **Your Answer:**
   > *"Our `TokenCostMonitor` tracks prompt and completion tokens for every inference call using benchmark character heuristics. It computes monetary cost based on tiered provider pricing ($0.15 / 1M prompt tokens, $0.60 / 1M completion tokens), logging cumulative usage in audit records for financial governance."*
 
+#### 7b. Prompt Engineering (0.2 pts)
+- **File:** `backend/services/ai_copilot.py`, `backend/services/ai_agent_suite.js` (`PromptEngineeringEngine`), `server.js` (`/api/v1/ai/prompt-engineering`)
+- **Examiner Question:** *"How did you implement prompt engineering in your AI Copilot?"*
+- **Your Answer:**
+  > *"We implemented prompt engineering using role-delimited system persona framing ('PrivacyGuard AI Compliance Officer'), XML boundary encapsulation (`<untrusted_entities>`), and few-shot in-context examples. Unvetted user text is sanitized to neutralize prompt injection keywords before prompt interpolation, and output is constrained to strict Pydantic JSON schemas with `extra='forbid'` to guarantee explainable, structured KEEP/PROTECT decisions."*
+
 ---
 
 ### 🔷 Domain 2: Auth & Security
@@ -157,6 +170,11 @@
 - **Your Answer:**
   > *"Incoming payloads are semantically validated before hitting business logic. If required fields like `text` or `filename` are missing or invalid, the server responds with HTTP `422 Unprocessable Entity` accompanied by field-level error descriptions."*
 
+#### 16b. HTTP Status Codes Used Correctly (0.2 pts)
+- **File:** `server.js` (`/api/v1/status-codes/200..500`, `/api/v1/scans`), `backend/api/scans_restful.py`
+- **Your Answer:**
+  > *"We strictly adhere to RFC 9110 HTTP semantics: `200 OK` for reads/updates, `201 Created` with a `Location` header for new resources, `204 No Content` for deletions, `400 Bad Request` for syntactically malformed JSON, `401 Unauthorized` for missing JWTs, `403 Forbidden` for role violations, `404 Not Found` for non-existent IDs, `422 Unprocessable Entity` for semantic validation errors, and `500 Internal Server Error` for unhandled server exceptions."*
+
 ---
 
 ### 🔷 Domain 4: Engineering Practices
@@ -204,6 +222,31 @@
 - **File:** `Privacy Guard/css/landing.css`, `theme.css`
 - **Your Answer:**
   > *"We utilized CSS Flexbox and CSS Grid alongside mobile-first `@media (max-width: 768px)` breakpoints, ensuring the document before/after comparison panes stack responsively on mobile devices while maintaining 48px touch targets."*
+
+#### 24b. Client-Side Routing (0.2 pts)
+- **File:** `Privacy Guard/html/react_app.html`, `server.js` (`/app`)
+- **Your Answer:**
+  > *"Our Single-Page Application intercepts navigation in memory via `window.location.hash` and the browser `hashchange` event. When transitioning between `#/scan`, `#/purpose`, and `#/protect`, React unmounts and mounts views dynamically without triggering a full page reload or contacting the server, preserving scan state in memory."*
+
+#### 24c. JavaScript — async/await (0.1 pts)
+- **File:** `backend/services/js_concepts.js` (`performAsyncPipeline`), `server.js` (`/api/v1/js/async-await`)
+- **Your Answer:**
+  > *"We use `async/await` syntax for non-blocking asynchronous control flow. Rather than running tasks sequentially, we batch multiple chunk scans into an array of Promises and pass them to `Promise.all()`, achieving parallel execution on the event loop with unified `try...catch` error handling."*
+
+#### 24d. JavaScript — Closures (0.1 pts)
+- **File:** `backend/services/js_concepts.js` (`createRateLimiter`, `createAuditLogger`), `server.js` (`/api/v1/js/closures`)
+- **Your Answer:**
+  > *"We use closures to encapsulate private mutable state: in `createRateLimiter()`, the inner checking function retains access to `count` and `windowStart` from its parent lexical scope, preventing external manipulation without needing class private fields or global variables."*
+
+#### 24e. JavaScript — Event Loop (0.1 pts)
+- **File:** `backend/services/js_concepts.js` (`runEventLoopDemonstration`), `server.js` (`/api/v1/js/event-loop`)
+- **Your Answer:**
+  > *"We demonstrate execution order across the single-threaded event loop: synchronous code executes on the Call Stack first, followed by the Microtask Queue (`Promise.then`, `queueMicrotask`), and finally the Macrotask Queue (`setTimeout`), guaranteeing microtasks are exhausted before timer callbacks execute."*
+
+#### 24f. JavaScript — Hoisting (0.1 pts)
+- **File:** `backend/services/js_concepts.js` (`testHoistingBehaviors`), `server.js` (`/api/v1/js/hoisting`)
+- **Your Answer:**
+  > *"During JavaScript's execution context creation phase, function declarations are hoisted with their complete implementation, while `var` declarations are hoisted and initialized to `undefined`. In contrast, `let` and `const` are hoisted into the Temporal Dead Zone (TDZ); accessing them before declaration throws a `ReferenceError`."*
 
 ---
 

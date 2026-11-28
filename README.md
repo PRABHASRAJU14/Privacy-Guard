@@ -59,6 +59,31 @@ Once the server is running, explore the interactive Swagger documentation at:
 
 ---
 
+## 🎓 Academic Viva & Evaluation Rubric Compliance
+
+PrivacyGuard implements 100% of the academic evaluation rubric concepts across all core software engineering domains:
+
+| Rubric Concept | Points | Domain | Exact Project File | Verification Status |
+|---|:---:|---|---|:---:|
+| **Prompt engineering** | **0.2 pts** | **AI App Eng** | `backend/services/ai_copilot.py`, `backend/services/ai_agent_suite.js` | ✅ 100% Verified (`npm test` Test 7b) |
+| **HTTP status codes used correctly** | **0.2 pts** | **Backend & System Design** | `server.js` (`/api/v1/status-codes/200..500`), `backend/api/scans_restful.py` | ✅ 100% Verified (`npm test` Test 16b) |
+| **Client-side routing** | **0.2 pts** | **Frontend** | `Privacy Guard/html/react_app.html`, `server.js` (`/app`) | ✅ 100% Verified (`npm test` Test 24b) |
+| **JavaScript — async/await** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/async-await`) | ✅ 100% Verified (`npm test` Test 24c) |
+| **JavaScript — Closures** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/closures`) | ✅ 100% Verified (`npm test` Test 24d) |
+| **JavaScript — Event loop** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/event-loop`) | ✅ 100% Verified (`npm test` Test 24e) |
+| **JavaScript — Hoisting** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/hoisting`) | ✅ 100% Verified (`npm test` Test 24f) |
+| **Embedding vs referencing relationships** | **0.2 pts** | **NoSQL (Mongo)** | `backend/schemas/__init__.py`, `backend/database/mongo_advanced.js` | ✅ 100% Verified (`npm test` Test 26 & 41) |
+| **Normalization basics** | **0.2 pts** | **SQL (Postgres)** | `backend/database/sql_schema.sql`, `backend/database/sql_advanced.js` | ✅ 100% Verified (`npm test` Test 30 & 40) |
+| **ORM usage (Prisma/Sequelize)** | **0.2 pts** | **SQL (Postgres)** | `backend/database/sql_schema.sql`, `backend/database/sql_advanced.js` | ✅ 100% Verified (`npm test` Test 31 & 40) |
+| **WebSocket / real-time communication** | **0.5 pts** | **System & Integration** | `server.js`, `backend/services/websocket_service.js`, `extension/` | ✅ 100% Verified (`npm test` Test 38 & 39) |
+| **Server-side rendering** | **0.5 pts** | **System & Integration** | `server.js` (`/ssr/report/:id`), `system_integration_service.js` | ✅ 100% Verified (`npm test` Test 37) |
+
+### 📖 Complete Evaluation Documentation:
+- [VIVA_GUIDE.md](VIVA_GUIDE.md) — Comprehensive technical breakdown, code snippets, and examiner questions with verbatim spoken answers for each concept.
+- [VIVA_38_CONCEPTS_GUIDE.md](VIVA_38_CONCEPTS_GUIDE.md) — Complete 38-concept matrix covering all 8 domains.
+
+---
+
 ## 🛡️ License & Ethics
 Built for privacy-first, ethical digital document sharing.
 

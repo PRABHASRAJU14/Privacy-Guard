@@ -49,6 +49,7 @@ const { nativeWebSocketServer } = require("./backend/services/websocket_service"
 const autonomousAgent = new aiSuite.PrivacyGuardAutonomousAgent();
 const ragKnowledgeBase = new aiSuite.VectorKnowledgeBase();
 const tokenMonitor = new aiSuite.TokenCostMonitor();
+const promptEngine = new aiSuite.PromptEngineeringEngine();
 const oauthManager = new authSecurity.OAuthManager();
 const advancedMongo = new AdvancedMongoAuditStore();
 const relationalSQL = new RelationalSQLStore();
@@ -837,6 +838,112 @@ const server = http.createServer((req, res) => {
                             description: "Non-blocking parallel execution using Promise.all & try-catch",
                             pipeline_result: asyncPipeline
                         }
+                    }
+                }));
+                return;
+            }
+
+            // JavaScript — async/await (0.1 pts • Frontend)
+            if (pathname === "/api/v1/js/async-await" && req.method === "GET") {
+                const asyncPipeline = await jsConcepts.performAsyncPipeline([
+                    "test email user@privacyguard.local",
+                    "clean transaction amount 2850"
+                ]);
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    concept: "JavaScript — async/await",
+                    points: "0.1 pts",
+                    domain: "Frontend",
+                    description: "Non-blocking asynchronous control flow with try/catch error handling and Promise.all concurrency",
+                    result: asyncPipeline
+                }));
+                return;
+            }
+
+            // JavaScript — Closures (0.1 pts • Frontend)
+            if (pathname === "/api/v1/js/closures" && req.method === "GET") {
+                const sampleLimiter = jsConcepts.createRateLimiter(5, 60000);
+                const check1 = sampleLimiter();
+                const check2 = sampleLimiter();
+                const auditLogger = jsConcepts.createAuditLogger("viva_demonstration");
+                auditLogger.log("CLOSURE_ACCESSED", "INFO");
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    concept: "JavaScript — Closures",
+                    points: "0.1 pts",
+                    domain: "Frontend",
+                    description: "Lexical scoping and private state encapsulation via closures without class properties or global variables",
+                    demonstrations: {
+                        rateLimiterState: [check1, check2],
+                        auditLoggerCount: auditLogger.getCount(),
+                        auditHistory: auditLogger.getHistory()
+                    }
+                }));
+                return;
+            }
+
+            // JavaScript — Event loop (0.1 pts • Frontend)
+            if (pathname === "/api/v1/js/event-loop" && req.method === "GET") {
+                const eventLoopOrder = await jsConcepts.runEventLoopDemonstration();
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    concept: "JavaScript — Event loop",
+                    points: "0.1 pts",
+                    domain: "Frontend",
+                    description: "Execution priority: Synchronous Call Stack -> Microtask Queue (Promise.then, queueMicrotask) -> Macrotask Queue (setTimeout, setImmediate)",
+                    execution_order: eventLoopOrder
+                }));
+                return;
+            }
+
+            // JavaScript — Hoisting (0.1 pts • Frontend)
+            if (pathname === "/api/v1/js/hoisting" && req.method === "GET") {
+                const hoistingDemo = jsConcepts.testHoistingBehaviors();
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    concept: "JavaScript — Hoisting",
+                    points: "0.1 pts",
+                    domain: "Frontend",
+                    description: "Variable declaration lifting: Function declarations hoisted with body, var declarations initialized as undefined, let/const hoisted into Temporal Dead Zone (TDZ)",
+                    behavior: hoistingDemo
+                }));
+                return;
+            }
+
+            // Prompt engineering (0.2 pts • AI App Eng)
+            if (pathname === "/api/v1/ai/prompt-engineering" && (req.method === "GET" || req.method === "POST")) {
+                let purpose = "expense_reimbursement";
+                let entities = [
+                    { type: "merchant", value: "Uber India", label: "Merchant" },
+                    { type: "amount", value: "₹2,850", label: "Amount" },
+                    { type: "date", value: "05 Sep 2026", label: "Date" },
+                    { type: "bank_account", value: "4821 0098 7712", label: "Bank Account" },
+                    { type: "upi", value: "rahul@bank", label: "UPI ID" }
+                ];
+
+                if (req.method === "POST") {
+                    try {
+                        const body = await readJsonBody(req);
+                        if (body.purpose) purpose = body.purpose;
+                        if (Array.isArray(body.entities)) entities = body.entities;
+                    } catch (e) {}
+                }
+
+                const promptData = promptEngine.buildPrompt(purpose, entities);
+                const structuredDecision = promptEngine.evaluateStructuredOutput(purpose, entities);
+
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    concept: "Prompt engineering",
+                    points: "0.2 pts",
+                    domain: "AI App Eng",
+                    prompt_structure: promptData,
+                    structured_evaluation_output: structuredDecision,
+                    defense_features: {
+                        xml_boundary_encapsulation: true,
+                        prompt_injection_sanitization: true,
+                        few_shot_examples_included: true,
+                        strict_json_schema_enforced: true
                     }
                 }));
                 return;

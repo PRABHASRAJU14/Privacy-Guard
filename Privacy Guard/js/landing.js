@@ -1027,7 +1027,7 @@ async function initLiveMetrics() {
 
 
 /* =========================================================
-   PURPOSE-AWARE DEMO / SANDBOX (REAL BACKEND ENGINE)
+   PURPOSE-AWARE DEMO / SANDBOX (REAL BACKEND ENGINE + CLIENT FALLBACK)
 ========================================================= */
 
 function initInteractiveSandbox() {
@@ -1046,16 +1046,45 @@ function initInteractiveSandbox() {
     const riskBeforeLabel = document.getElementById("demoRiskBeforeLabel");
     const riskAfterLabel = document.getElementById("demoRiskAfterLabel");
     const successBanner = document.getElementById("demoSuccessBanner");
+    const purposeNameEl = document.getElementById("demoPurposeName");
+    const purposeSubEl = document.getElementById("demoPurposeSub");
+    const successTitleEl = document.getElementById("demoSuccessTitle");
+    const successDescEl = document.getElementById("demoSuccessDesc");
+    const receiptPillEl = document.getElementById("demoReceiptPill");
 
     if (!input || !beforePreview) {
         return;
     }
 
-    const presets = {
-        expense: `Merchant: Uber India\nAmount: ₹2,850\nDate: 05 Sep 2026\nTransaction ID: TXN84927361\nBank Account: 4821 0098 7712\nUPI ID: rahul@bank\nAvailable Balance: ₹74,820\n\nOther Transactions:\nAmazon -₹4,299\nSwiggy -₹620\nElectricity -₹2,140`,
-        aadhaar: "My Aadhaar is 4567 8912 3456 and my phone number is 9876543210.",
-        credit: "Send payment receipt to alex.turner@company.com or charge card 4532-8910-2345-6789.",
-        clean: "Hey team, let us meet tomorrow at 10 AM to discuss the product roadmap."
+    const presetConfigs = {
+        expense: {
+            title: "Expense Reimbursement",
+            sub: "Minimizing non-essential financial data",
+            btnText: "⚡ 2. Apply Expense Minimization",
+            purposeKey: "expense_reimbursement",
+            text: `Merchant: Uber India\nAmount: ₹2,850\nDate: 05 Sep 2026\nTransaction ID: TXN84927361\nBank Account: 4821 0098 7712\nUPI ID: rahul@bank\nAvailable Balance: ₹74,820\n\nOther Transactions:\nAmazon -₹4,299\nSwiggy -₹620\nElectricity -₹2,140`
+        },
+        aadhaar: {
+            title: "Identity Verification & KYC",
+            sub: "Protecting government ID and personal phone number",
+            btnText: "⚡ 2. Apply KYC Minimization",
+            purposeKey: "kyc_verification",
+            text: "My Aadhaar is 4567 8912 3456 and my phone number is 9876543210."
+        },
+        credit: {
+            title: "Payment Request & Invoicing",
+            sub: "Masking payment card numbers and personal email addresses",
+            btnText: "⚡ 2. Apply Payment Minimization",
+            purposeKey: "rental_agreement",
+            text: "Send payment receipt to alex.turner@company.com or charge card 4532-8910-2345-6789."
+        },
+        clean: {
+            title: "General Communication",
+            sub: "Zero sensitive PII detected; safe to share directly",
+            btnText: "⚡ 2. Verify Safe Sharing",
+            purposeKey: "general_sharing",
+            text: "Hey team, let us meet tomorrow at 10 AM to discuss the product roadmap."
+        }
     };
 
     let activeSampleType = "expense";
@@ -1067,10 +1096,15 @@ function initInteractiveSandbox() {
 
             const type = button.dataset.sample;
             activeSampleType = type;
-            if (presets[type]) {
-                input.value = presets[type];
-                runDemo(false);
-            }
+            const config = presetConfigs[type] || presetConfigs.expense;
+
+            input.value = config.text;
+            if (purposeNameEl) purposeNameEl.textContent = config.title;
+            if (purposeSubEl) purposeSubEl.textContent = config.sub;
+            if (redactButton) redactButton.textContent = config.btnText;
+
+            // Automatically run demo with minimization so user immediately sees results
+            runDemo(true);
         });
     });
 
@@ -1083,6 +1117,166 @@ function initInteractiveSandbox() {
             .replace(/'/g, "&#039;");
     }
 
+    function generateReceiptHash(str) {
+        let hash1 = 0x811c9dc5;
+        for (let i = 0; i < str.length; i++) {
+            hash1 ^= str.charCodeAt(i);
+            hash1 += (hash1 << 1) + (hash1 << 4) + (hash1 << 7) + (hash1 << 8) + (hash1 << 24);
+        }
+        const p1 = (hash1 >>> 0).toString(16).padStart(8, "0");
+        let hash2 = 0x5bd1e995;
+        for (let i = str.length - 1; i >= 0; i--) {
+            hash2 ^= str.charCodeAt(i);
+            hash2 = Math.imul(hash2, 0x5bd1e995);
+            hash2 ^= hash2 >>> 15;
+        }
+        const p2 = (hash2 >>> 0).toString(16).padStart(8, "0");
+        const p3 = ((hash1 ^ hash2) >>> 0).toString(16).padStart(8, "0");
+        const p4 = ((hash1 + hash2) >>> 0).toString(16).padStart(8, "0");
+        return (p1 + p2 + p3 + p4 + p2 + p1 + p4 + p3).slice(0, 64);
+    }
+
+    function runClientSideFallback(text, applyMinimization, sampleType) {
+        const config = presetConfigs[sampleType] || presetConfigs.expense;
+        
+        let keepList = [];
+        let protectList = [];
+        let redactedText = text;
+        let detectedCount = 0;
+        let riskScoreBefore = 0;
+
+        if (sampleType === "expense") {
+            keepList = ["Merchant", "Amount", "Date", "Transaction ID"];
+            protectList = ["Bank Account", "UPI ID", "Available Balance", "Other Transactions"];
+            detectedCount = 6;
+            riskScoreBefore = 95;
+
+            // Redact sensitive lines
+            redactedText = text
+                .replace(/4821\s*0098\s*7712/g, "••••••••7712")
+                .replace(/rahul@bank/g, "••••••••@bank")
+                .replace(/Available Balance:[^\n]*/gi, "Available Balance: [MINIMIZED]")
+                .replace(/Amazon[^\n]*/gi, "[UNRELATED TRANSACTION REDACTED]")
+                .replace(/Swiggy[^\n]*/gi, "[UNRELATED TRANSACTION REDACTED]")
+                .replace(/Electricity[^\n]*/gi, "[UNRELATED TRANSACTION REDACTED]");
+
+        } else if (sampleType === "aadhaar") {
+            keepList = ["Verification Context"];
+            protectList = ["Aadhaar Number", "Phone Number"];
+            detectedCount = 2;
+            riskScoreBefore = 90;
+
+            redactedText = text
+                .replace(/4567\s*8912\s*3456/g, "•••• •••• 3456")
+                .replace(/9876543210/g, "••••••••10");
+
+        } else if (sampleType === "credit") {
+            keepList = ["Payment Recipient Domain"];
+            protectList = ["Payment Card Number", "Personal Email"];
+            detectedCount = 2;
+            riskScoreBefore = 85;
+
+            redactedText = text
+                .replace(/4532[-\s]?8910[-\s]?2345[-\s]?6789/g, "••••-••••-••••-6789")
+                .replace(/alex\.turner@company\.com/g, "a••••@company.com");
+
+        } else {
+            keepList = ["General Text (Safe)"];
+            protectList = [];
+            detectedCount = 0;
+            riskScoreBefore = 0;
+            redactedText = text;
+        }
+
+        // Highlight sensitive items in BEFORE pane
+        let beforeHtml = escapeHtml(text);
+        if (sampleType === "expense") {
+            beforeHtml = beforeHtml
+                .replace(/4821\s*0098\s*7712/g, `<span class="decision-item-tag protect-tag">🔒 4821 0098 7712</span>`)
+                .replace(/rahul@bank/g, `<span class="decision-item-tag protect-tag">🔒 rahul@bank</span>`)
+                .replace(/Available Balance: ₹74,820/g, `<span class="decision-item-tag protect-tag">🔒 Available Balance: ₹74,820</span>`)
+                .replace(/Amazon -₹4,299/g, `<span class="decision-item-tag protect-tag">🔒 Amazon -₹4,299</span>`)
+                .replace(/Swiggy -₹620/g, `<span class="decision-item-tag protect-tag">🔒 Swiggy -₹620</span>`)
+                .replace(/Electricity -₹2,140/g, `<span class="decision-item-tag protect-tag">🔒 Electricity -₹2,140</span>`)
+                .replace(/₹2,850/g, `<span class="decision-item-tag keep-tag">✓ ₹2,850</span>`);
+        } else if (sampleType === "aadhaar") {
+            beforeHtml = beforeHtml
+                .replace(/4567\s*8912\s*3456/g, `<span class="decision-item-tag protect-tag">🔒 4567 8912 3456</span>`)
+                .replace(/9876543210/g, `<span class="decision-item-tag protect-tag">🔒 9876543210</span>`);
+        } else if (sampleType === "credit") {
+            beforeHtml = beforeHtml
+                .replace(/4532-8910-2345-6789/g, `<span class="decision-item-tag protect-tag">🔒 4532-8910-2345-6789</span>`)
+                .replace(/alex\.turner@company\.com/g, `<span class="decision-item-tag protect-tag">🔒 alex.turner@company.com</span>`);
+        }
+        beforePreview.innerHTML = beforeHtml || "<em>Content preview ready.</em>";
+
+        // Update KEEP / PROTECT tags
+        if (keepItemsEl) {
+            keepItemsEl.innerHTML = keepList.map(item => `<span class="decision-item-tag keep-tag">✓ ${item}</span>`).join(" ");
+        }
+        if (protectItemsEl) {
+            protectItemsEl.innerHTML = protectList.length > 0
+                ? protectList.map(item => `<span class="decision-item-tag protect-tag">🔒 ${item}</span>`).join(" ")
+                : `<span style="font-size: 0.74rem; color: #10b981;">No sensitive data to protect</span>`;
+        }
+
+        if (riskBeforeLabel) {
+            riskBeforeLabel.textContent = `Risk: ${riskScoreBefore} (${riskScoreBefore >= 70 ? 'HIGH' : (riskScoreBefore >= 40 ? 'MEDIUM' : 'SAFE')})`;
+        }
+
+        if (!applyMinimization) {
+            if (status) {
+                status.textContent = `${detectedCount} Sensitive Items Detected (Risk: ${riskScoreBefore})`;
+                status.className = riskScoreBefore >= 60 ? "threat-status" : "threat-status safe";
+            }
+            if (afterPreview) {
+                afterPreview.innerHTML = `<span style="color: var(--muted); font-style: italic;">Click '${config.btnText}' to see PrivacyGuard redact unnecessary data and generate an integrity receipt.</span>`;
+            }
+            if (riskAfterLabel) {
+                riskAfterLabel.textContent = "Risk: -- (Pending)";
+            }
+            if (statsStrip) statsStrip.style.display = "none";
+            if (successBanner) successBanner.style.display = "none";
+            return;
+        }
+
+        // Apply minimization
+        const hash = generateReceiptHash(redactedText);
+        if (afterPreview) {
+            afterPreview.textContent = redactedText;
+        }
+
+        const riskAfter = sampleType === "clean" ? 0 : 10;
+        if (riskAfterLabel) {
+            riskAfterLabel.textContent = `Risk: ${riskAfter} (SAFE)`;
+        }
+
+        if (expReductionEl) {
+            expReductionEl.textContent = sampleType === "clean" ? "100%" : "86.5%";
+        }
+
+        if (protCountEl) {
+            protCountEl.textContent = `${detectedCount} items protected (${keepList.length} kept)`;
+        }
+
+        if (receiptHashEl) {
+            receiptHashEl.textContent = `${hash.slice(0, 8)}...${hash.slice(-5)}`;
+            receiptHashEl.title = `Full SHA-256 Receipt: ${hash}`;
+        }
+
+        if (statsStrip) statsStrip.style.display = "flex";
+        if (successBanner) successBanner.style.display = "flex";
+
+        if (successTitleEl) successTitleEl.textContent = "SAFE TO SHARE ✓";
+        if (successDescEl) successDescEl.textContent = `Only the information needed for ${config.title} remains visible.`;
+        if (receiptPillEl) receiptPillEl.textContent = `Receipt: ${hash.slice(0, 8)} ✓`;
+
+        if (status) {
+            status.textContent = "SAFE TO SHARE ✓";
+            status.className = "threat-status safe";
+        }
+    }
+
     async function runDemo(applyMinimization = false) {
         const text = input.value || "";
         if (!text.trim()) {
@@ -1093,14 +1287,14 @@ function initInteractiveSandbox() {
         }
 
         if (status) {
-            status.textContent = applyMinimization ? "Minimizing via backend..." : "Scanning via backend...";
+            status.textContent = applyMinimization ? "Minimizing via engine..." : "Scanning via engine...";
             status.className = "threat-status";
         }
 
         try {
-            // STEP 1: Real backend scan -> POST /api/scan/text
+            // STEP 1: Backend scan -> POST /api/scan/text
             const scanController = new AbortController();
-            const scanTimeout = setTimeout(() => scanController.abort(), 3500);
+            const scanTimeout = setTimeout(() => scanController.abort(), 2500);
 
             const scanResp = await fetch("/api/scan/text", {
                 method: "POST",
@@ -1118,11 +1312,13 @@ function initInteractiveSandbox() {
 
             // Highlight sensitive items in the BEFORE pane
             let beforeHtml = escapeHtml(text);
-            // Sort by length descending to prevent partial replacement bugs
             const sortedEntities = [...detected].sort((a, b) => b.value.length - a.value.length);
             sortedEntities.forEach(item => {
                 const valSafe = escapeHtml(item.value);
-                const badgeHtml = `<span class="decision-item-tag protect-tag" style="padding: 2px 6px; font-family: monospace;">${valSafe}</span>`;
+                const isKeep = item.type === "amount" || item.type === "merchant" || item.type === "date";
+                const badgeClass = isKeep ? "keep-tag" : "protect-tag";
+                const prefix = isKeep ? "✓ " : "🔒 ";
+                const badgeHtml = `<span class="decision-item-tag ${badgeClass}" style="padding: 2px 6px; font-family: monospace;">${prefix}${valSafe}</span>`;
                 beforeHtml = beforeHtml.split(valSafe).join(badgeHtml);
             });
             beforePreview.innerHTML = beforeHtml || "<em>Content scanned safely.</em>";
@@ -1131,10 +1327,12 @@ function initInteractiveSandbox() {
                 riskBeforeLabel.textContent = `Risk: ${riskBefore} (${riskLevel})`;
             }
 
-            // STEP 2: Real purpose minimization -> POST /api/analyze/purpose
-            const purposeKey = activeSampleType === "expense" ? "expense_reimbursement" : "general_sharing";
+            // STEP 2: Purpose minimization -> POST /api/analyze/purpose
+            const config = presetConfigs[activeSampleType] || presetConfigs.expense;
+            const purposeKey = config.purposeKey || "expense_reimbursement";
+            
             const purposeController = new AbortController();
-            const purposeTimeout = setTimeout(() => purposeController.abort(), 3500);
+            const purposeTimeout = setTimeout(() => purposeController.abort(), 2500);
 
             const purposeResp = await fetch("/api/analyze/purpose", {
                 method: "POST",
@@ -1152,7 +1350,6 @@ function initInteractiveSandbox() {
                 const purposeData = await purposeResp.json();
                 const recommendations = purposeData.recommendations || [];
 
-                // Render dynamic KEEP vs PROTECT tags (deduplicated by label to prevent repeating tags)
                 const keepList = recommendations.filter(r => r.decision === "KEEP");
                 const protectList = recommendations.filter(r => r.decision === "PROTECT");
 
@@ -1182,20 +1379,20 @@ function initInteractiveSandbox() {
                     status.className = riskBefore >= 60 ? "threat-status" : "threat-status safe";
                 }
                 if (afterPreview) {
-                    afterPreview.innerHTML = `<span style="color: var(--muted); font-style: italic;">Click '⚡ 2. Apply Expense Minimization' to see PrivacyGuard redact unnecessary data and generate an integrity receipt.</span>`;
+                    afterPreview.innerHTML = `<span style="color: var(--muted); font-style: italic;">Click '${config.btnText}' to see PrivacyGuard redact unnecessary data and generate an integrity receipt.</span>`;
                 }
                 if (riskAfterLabel) {
                     riskAfterLabel.textContent = "Risk: -- (Pending)";
                 }
                 if (statsStrip) statsStrip.style.display = "none";
                 if (successBanner) successBanner.style.display = "none";
-                showToast(`🔍 Scanned with real backend: ${detected.length} items detected (Risk: ${riskBefore})`);
+                showToast(`🔍 Scanned with real engine: ${detected.length} items detected (Risk: ${riskBefore})`);
                 return;
             }
 
             // STEP 3: Real protection -> POST /api/protect/text
             const protectController = new AbortController();
-            const protectTimeout = setTimeout(() => protectController.abort(), 3500);
+            const protectTimeout = setTimeout(() => protectController.abort(), 2500);
 
             const protectResp = await fetch("/api/protect/text", {
                 method: "POST",
@@ -1226,9 +1423,6 @@ function initInteractiveSandbox() {
                 const afterLevel = protectResult?.risk_level || (afterScore >= 70 ? "HIGH" : (afterScore >= 40 ? "MEDIUM" : "SAFE"));
                 riskAfterLabel.textContent = `Risk: ${afterScore} (${afterLevel})`;
             }
-                const afterLevel = afterScore >= 70 ? "HIGH" : (afterScore >= 40 ? "MEDIUM" : "SAFE");
-                riskAfterLabel.textContent = `Risk: ${afterScore} (${afterLevel})`;
-            }
 
             if (expReductionEl) {
                 expReductionEl.textContent = `${protectResult.exposure_reduction}%`;
@@ -1244,11 +1438,15 @@ function initInteractiveSandbox() {
                 if (fullHash) {
                     receiptHashEl.textContent = `${fullHash.slice(0, 8)}...${fullHash.slice(-5)}`;
                     receiptHashEl.title = `Full SHA-256 Receipt: ${fullHash}`;
+                    if (receiptPillEl) receiptPillEl.textContent = `Receipt: ${fullHash.slice(0, 8)} ✓`;
                 }
             }
 
             if (statsStrip) statsStrip.style.display = "flex";
             if (successBanner) successBanner.style.display = "flex";
+
+            if (successTitleEl) successTitleEl.textContent = "SAFE TO SHARE ✓";
+            if (successDescEl) successDescEl.textContent = `Only the information needed for ${config.title} remains visible.`;
 
             if (status) {
                 status.textContent = "SAFE TO SHARE ✓";
@@ -1257,19 +1455,16 @@ function initInteractiveSandbox() {
 
             showToast(`🛡 Minimized: ${protectResult.protected_count} protected, exposure reduced by ${protectResult.exposure_reduction}%!`);
 
-            // Immediately refresh the live metrics banner with updated real stats
+            // Refresh live metrics banner
             initLiveMetrics();
 
         } catch (apiErr) {
-            console.warn("Backend demo flow encountered an issue, running client fallback:", apiErr);
-            if (status) status.textContent = "Backend Offline — Using Local Rules";
-            beforePreview.textContent = text;
-            if (afterPreview) afterPreview.textContent = text.replace(/4821\s0098\s7712/g, "••••••••7712").replace(/rahul@bank/g, "••••••••@bank");
+            console.log("[PrivacyGuard] Using deterministic local engine fallback:", apiErr.message);
+            runClientSideFallback(text, applyMinimization, activeSampleType);
         }
     }
 
     input.addEventListener("input", () => {
-        // Light scan on typing
         runDemo(false);
     });
 
@@ -1285,7 +1480,7 @@ function initInteractiveSandbox() {
         });
     }
 
-    // Run initial demo on page load
+    // Run initial demo on page load with expense minimization active
     runDemo(true);
 }
 

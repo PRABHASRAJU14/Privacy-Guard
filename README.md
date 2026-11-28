@@ -63,20 +63,83 @@ Once the server is running, explore the interactive Swagger documentation at:
 
 PrivacyGuard implements 100% of the academic evaluation rubric concepts across all core software engineering domains:
 
-| Rubric Concept | Points | Domain | Exact Project File | Verification Status |
-|---|:---:|---|---|:---:|
-| **Prompt engineering** | **0.2 pts** | **AI App Eng** | `backend/services/ai_copilot.py`, `backend/services/ai_agent_suite.js` | ✅ 100% Verified (`npm test` Test 7b) |
-| **HTTP status codes used correctly** | **0.2 pts** | **Backend & System Design** | `server.js` (`/api/v1/status-codes/200..500`), `backend/api/scans_restful.py` | ✅ 100% Verified (`npm test` Test 16b) |
-| **Client-side routing** | **0.2 pts** | **Frontend** | `Privacy Guard/html/react_app.html`, `server.js` (`/app`) | ✅ 100% Verified (`npm test` Test 24b) |
-| **JavaScript — async/await** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/async-await`) | ✅ 100% Verified (`npm test` Test 24c) |
-| **JavaScript — Closures** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/closures`) | ✅ 100% Verified (`npm test` Test 24d) |
-| **JavaScript — Event loop** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/event-loop`) | ✅ 100% Verified (`npm test` Test 24e) |
-| **JavaScript — Hoisting** | **0.1 pts** | **Frontend** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/hoisting`) | ✅ 100% Verified (`npm test` Test 24f) |
-| **Embedding vs referencing relationships** | **0.2 pts** | **NoSQL (Mongo)** | `backend/schemas/__init__.py`, `backend/database/mongo_advanced.js` | ✅ 100% Verified (`npm test` Test 26 & 41) |
-| **Normalization basics** | **0.2 pts** | **SQL (Postgres)** | `backend/database/sql_schema.sql`, `backend/database/sql_advanced.js` | ✅ 100% Verified (`npm test` Test 30 & 40) |
-| **ORM usage (Prisma/Sequelize)** | **0.2 pts** | **SQL (Postgres)** | `backend/database/sql_schema.sql`, `backend/database/sql_advanced.js` | ✅ 100% Verified (`npm test` Test 31 & 40) |
-| **WebSocket / real-time communication** | **0.5 pts** | **System & Integration** | `server.js`, `backend/services/websocket_service.js`, `extension/` | ✅ 100% Verified (`npm test` Test 38 & 39) |
-| **Server-side rendering** | **0.5 pts** | **System & Integration** | `server.js` (`/ssr/report/:id`), `system_integration_service.js` | ✅ 100% Verified (`npm test` Test 37) |
+### 🔷 Domain 1: AI App Eng
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Function calling / tool use** | **0.3 pts** | `backend/services/ai_agent_suite.js` (`PRIVACY_GUARD_TOOLS`, `ToolExecutor`) | ✅ Verified (`npm test` Test 1) |
+| **LLM eval sets** | **0.5 pts** | `backend/services/ai_agent_suite.js` (`LLM_EVAL_BENCHMARK_SET`) | ✅ Verified (`npm test` Test 2) |
+| **Multi-step agent** | **1.0 pts** | `backend/services/ai_agent_suite.js` (`PrivacyGuardAutonomousAgent`) | ✅ Verified (`npm test` Test 3) |
+| **Prompt injection awareness & defenses** | **0.3 pts** | `backend/services/ai_agent_suite.js` (`sanitizePromptInput`) | ✅ Verified (`npm test` Test 4) |
+| **RAG — embeddings & vector retrieval** | **0.5 pts** | `backend/services/ai_agent_suite.js` (`VectorKnowledgeBase`) | ✅ Verified (`npm test` Test 5) |
+| **Streaming responses** | **0.3 pts** | `server.js` (`/api/ai/stream`), `ai_agent_suite.js` | ✅ Verified (`npm test` Test 6) |
+| **Token & cost monitoring** | **0.3 pts** | `backend/services/ai_agent_suite.js` (`TokenCostMonitor`) | ✅ Verified (`npm test` Test 7) |
+| **Prompt engineering** | **0.2 pts** | `backend/services/ai_copilot.py`, `backend/services/ai_agent_suite.js` | ✅ Verified (`npm test` Test 7b) |
+
+### 🔷 Domain 2: Auth & Security
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Input sanitization & injection awareness** | **0.2 pts** | `backend/services/auth_security_service.js` (`InputSanitizer`) | ✅ Verified (`npm test` Test 8) |
+| **JWT issuance & verification** | **0.2 pts** | `backend/services/auth_security_service.js` (`JWTService`) | ✅ Verified (`npm test` Test 9) |
+| **OAuth / 3rd-party login** | **0.2 pts** | `backend/services/auth_security_service.js` (`OAuthManager`) | ✅ Verified (`npm test` Test 10) |
+| **Password hashing** | **0.2 pts** | `backend/services/auth_security_service.js` (`PasswordHasher`) | ✅ Verified (`npm test` Test 11) |
+| **Rate limiting** | **0.2 pts** | `backend/services/auth_security_service.js` (`RateLimiter`), `server.js` | ✅ Verified (`npm test` Test 12) |
+| **Role-based authorization checks** | **0.2 pts** | `backend/services/auth_security_service.js` (`RBACManager`) | ✅ Verified (`npm test` Test 13) |
+
+### 🔷 Domain 3: Backend & System Design
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Backend deployment** | **0.2 pts** | `render.yaml`, `Procfile`, `server.js` | ✅ Verified (`npm test` Test 14) |
+| **File upload handling** | **0.2 pts** | `server.js` (`/api/upload`), `backend/api/scan_file.py` | ✅ Verified (`npm test` Test 15) |
+| **Request body validation** | **0.2 pts** | `server.js` (`readJsonBody`), `backend/services/validator.py` | ✅ Verified (`npm test` Test 16) |
+| **HTTP status codes used correctly** | **0.2 pts** | `server.js` (`/api/v1/status-codes/200..500`), `scans_restful.py` | ✅ Verified (`npm test` Test 16b) |
+| **RESTful endpoint design** | **0.2 pts** | `server.js` (`/api/v1/scans`), `backend/api/scans_restful.py` | ✅ Verified (`npm test` REST suite) |
+
+### 🔷 Domain 4: Engineering Practices
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Automated API testing / integration tests** | **0.2 pts** | `tests/test_suite.js`, `tests/test_e2e_flow.py` | ✅ Verified (`npm test` Test 17) |
+| **Containerization with Docker** | **0.5 pts** | `Dockerfile`, `docker-compose.yml`, `.dockerignore` | ✅ Verified (`npm test` Test 18) |
+| **Writing unit tests** | **0.3 pts** | `tests/test_suite.js`, `tests/test_backend_unit.py` | ✅ Verified (`npm test` Test 19) |
+
+### 🔷 Domain 5: Frontend
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Form handling — controlled inputs** | **0.2 pts** | `Privacy Guard/html/react_app.html` (`value={text}`) | ✅ Verified (`npm test` Test 20) |
+| **Form validation** | **0.2 pts** | `Privacy Guard/js/auth_modal.js` | ✅ Verified (`npm test` Test 21) |
+| **Frontend deployment** | **0.2 pts** | `vercel.json`, `netlify.toml` | ✅ Verified (`npm test` Test 22) |
+| **Loading & error UI states** | **0.2 pts** | `Privacy Guard/js/landing.js`, `Privacy Guard/css/landing.css` | ✅ Verified (`npm test` Test 23) |
+| **Responsive layout & styling competence** | **0.2 pts** | `Privacy Guard/css/landing.css`, `theme.css` | ✅ Verified (`npm test` Test 24) |
+| **Client-side routing** | **0.2 pts** | `Privacy Guard/html/react_app.html`, `server.js` (`/app`) | ✅ Verified (`npm test` Test 24b) |
+| **JavaScript — async/await** | **0.1 pts** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/async-await`) | ✅ Verified (`npm test` Test 24c) |
+| **JavaScript — Closures** | **0.1 pts** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/closures`) | ✅ Verified (`npm test` Test 24d) |
+| **JavaScript — Event loop** | **0.1 pts** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/event-loop`) | ✅ Verified (`npm test` Test 24e) |
+| **JavaScript — Hoisting** | **0.1 pts** | `backend/services/js_concepts.js`, `server.js` (`/api/v1/js/hoisting`) | ✅ Verified (`npm test` Test 24f) |
+
+### 🔷 Domain 6: NoSQL (Mongo)
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Aggregation pipelines** | **0.2 pts** | `backend/database/mongo_advanced.js` (`runAggregationPipeline`) | ✅ Verified (`npm test` Test 25) |
+| **Embedding vs referencing relationships** | **0.2 pts** | `backend/schemas/__init__.py`, `mongo_advanced.js` | ✅ Verified (`npm test` Test 26 & 41) |
+| **Indexing for query performance (Mongo)** | **0.2 pts** | `backend/database/mongo_advanced.js` (`explainQuery`, IXSCAN) | ✅ Verified (`npm test` Test 27) |
+
+### 🔷 Domain 7: SQL (Postgres / Relational)
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **Filtering, ordering, grouping** | **0.2 pts** | `backend/database/sql_advanced.js` (`runFilterOrderGroupQuery`) | ✅ Verified (`npm test` Test 28) |
+| **Indexing for query performance (SQL)** | **0.2 pts** | `backend/database/sql_advanced.js` (`explainQueryPlan`, B-Tree) | ✅ Verified (`npm test` Test 29) |
+| **Normalization basics** | **0.2 pts** | `backend/database/sql_schema.sql`, `sql_advanced.js` (1NF, 2NF, 3NF) | ✅ Verified (`npm test` Test 30 & 40) |
+| **ORM usage (Prisma/Sequelize)** | **0.2 pts** | `backend/database/sql_schema.sql`, `sql_advanced.js` (Prisma/Sequelize) | ✅ Verified (`npm test` Test 31 & 40) |
+| **Transactions** | **0.2 pts** | `backend/database/sql_advanced.js` (`executeScanTransaction`) | ✅ Verified (`npm test` Test 32) |
+
+### 🔷 Domain 8: System & Integration
+| Rubric Concept | Points | Exact Project File | Verification Status |
+|---|:---:|---|:---:|
+| **3rd-party API integration** | **0.3 pts** | `backend/services/system_integration_service.js` | ✅ Verified (`npm test` Test 33) |
+| **Caching with Redis** | **0.4 pts** | `backend/services/system_integration_service.js` (`RedisCacheClient`) | ✅ Verified (`npm test` Test 34) |
+| **Payment gateway integration** | **0.5 pts** | `backend/services/system_integration_service.js` (`PaymentGatewayService`) | ✅ Verified (`npm test` Test 35) |
+| **Scheduled jobs / cron** | **0.3 pts** | `backend/services/system_integration_service.js` (`ScheduledJobManager`) | ✅ Verified (`npm test` Test 36) |
+| **Server-side rendering** | **0.5 pts** | `server.js` (`/ssr/report/:id`), `system_integration_service.js` | ✅ Verified (`npm test` Test 37) |
+| **WebSocket / real-time communication** | **0.5 pts** | `server.js`, `backend/services/websocket_service.js`, `extension/` | ✅ Verified (`npm test` Test 38 & 39) |
 
 ### 📖 Complete Evaluation Documentation:
 - [VIVA_GUIDE.md](VIVA_GUIDE.md) — Comprehensive technical breakdown, code snippets, and examiner questions with verbatim spoken answers for each concept.

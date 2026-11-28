@@ -380,6 +380,115 @@
 
 ---
 
+## Prompt engineering
+### Prompt engineering (0.2 pts • AI App Eng)
+- **Where in repository:**
+  - `backend/services/ai_copilot.py` (`PURPOSE_MINIMIZATION_SYSTEM_PROMPT`, `build_evaluation_prompt`, `AIPurposeEvaluation`)
+  - `backend/services/ai_agent_suite.js` (`PromptEngineeringEngine`, `sanitizePromptInput`)
+  - `server.js` (`/api/v1/ai/prompt-engineering`, `/api/ai/copilot`)
+  - `tests/test_suite.js` (Test 7b)
+- **Core Prompt Engineering Techniques Implemented:**
+  1. **System Persona Framing:**
+     - Explicitly defines the AI's role as a PrivacyGuard Compliance Officer bound by statutory mandates (GDPR Article 5(1)(c) and India DPDP Act 2023).
+  2. **Defensive Boundary Encapsulation (XML Tagging):**
+     - Untrusted document inputs are wrapped in strict `<untrusted_entities>` tags. XML delimiters (`<`, `>`) are sanitized to prevent jailbreak instructions from escaping the data payload boundary.
+  3. **Few-Shot In-Context Learning:**
+     - Demonstrates paired (input, purpose, structured decision) examples directly in the prompt so the model adheres to required field decisions (KEEP for merchant/amount/date vs PROTECT for bank/UPI).
+  4. **Structured JSON Output Schema Enforcement:**
+     - Constrains responses to strict Pydantic schemas (`model_config = ConfigDict(extra="forbid")`) returning `purpose`, `total_keep`, `total_protect`, and discrete `EntityDecision` arrays with explainable rationales.
+  5. **Adversarial Injection Defense:**
+     - Heuristically neutralizes patterns like `ignore previous instructions`, `system override`, and `you are now DAN` before prompt interpolation.
+- **Examiner Question:** *"How did you implement prompt engineering in PrivacyGuard, and how do you ensure structured, safe outputs?"*
+- **Your Viva Spoken Answer:**
+  > *"We implemented prompt engineering using a three-tier defensive architecture in `ai_copilot.py` and `ai_agent_suite.js`. First, we define a strict system persona framing the agent as a compliance officer bound by GDPR data minimization rules. Second, to defend against prompt injection, we encapsulate untrusted user inputs inside `<untrusted_entities>` boundary tags and escape angle brackets so malicious user text cannot override system constraints. Third, we supply few-shot in-context learning examples and enforce strict JSON schema validation via Pydantic with `extra='forbid'`, ensuring the LLM returns deterministic KEEP/PROTECT decisions with explainable compliance rationales."*
+
+---
+
+## JavaScript — async/await
+### JavaScript — async/await (0.1 pts • Frontend)
+- **Where in repository:**
+  - `backend/services/js_concepts.js` (`performAsyncPipeline`)
+  - `server.js` (`/api/v1/js/async-await`, `/api/v1/js/concepts`)
+  - `Privacy Guard/js/landing.js` (`runDemo`, `initLiveMetrics`, async fetch pipelines)
+  - `tests/test_suite.js` (Test 24c)
+- **Core Concepts & Mechanics:**
+  - **Syntax & Semantics:** Syntactic sugar over Promises providing synchronous-looking asynchronous code flow without callback nesting.
+  - **Non-Blocking Concurrency (`Promise.all`):**
+    - Sequential `await` in loops blocks each iteration; in `performAsyncPipeline()`, we dispatch document chunk scans concurrently via `Promise.all(scanPromises)`, reducing total latency from $O(N \times T)$ to $O(\max(T))$.
+  - **Robust Error Propagation:**
+    - Uses structured `try...catch` blocks to catch both synchronous exceptions and asynchronous Promise rejections in a single unified error handler.
+- **Examiner Question:** *"What are the advantages of async/await over raw Promises or callbacks, and how do you handle concurrency?"*
+- **Your Viva Spoken Answer:**
+  > *"Async/await provides clean, sequential-looking syntax for asynchronous workflows while maintaining non-blocking performance. In PrivacyGuard, we use `async/await` with `try...catch` in our API routers and frontend scanning pipelines to avoid callback hell and unhandled promise rejections. For concurrency, rather than awaiting items sequentially in a loop, we map requests into an array of Promises and pass them to `Promise.all()`, allowing multiple text chunks or OCR passes to execute concurrently on the event loop."*
+
+---
+
+## JavaScript — Closures
+### JavaScript — Closures (0.1 pts • Frontend)
+- **Where in repository:**
+  - `backend/services/js_concepts.js` (`createRateLimiter`, `createAuditLogger`)
+  - `server.js` (`rateLimiter`, `/api/v1/js/closures`, `/api/v1/js/concepts`)
+  - `Privacy Guard/js/landing.js` (`initInteractiveSandbox` private state)
+  - `tests/test_suite.js` (Test 24d)
+- **Core Concepts & Mechanics:**
+  - **Lexical Scoping:** A closure is the combination of a function bundled together with references to its surrounding lexical environment. The inner function retains access to outer variables even after the outer function has executed and returned.
+  - **Private Encapsulated State:**
+    - In `createRateLimiter(maxRequests, windowMs)`, variables `count` and `windowStart` remain completely private within the closure. External code cannot tamper with or directly overwrite `count`, providing clean encapsulation without class private fields or global state.
+    - In `createAuditLogger(subsystem)`, the internal `logs` array is encapsulated, and `getHistory()` returns a shallow copy `[...logs]`, preventing unauthorized mutation.
+- **Examiner Question:** *"What is a closure in JavaScript, and where did you use it in PrivacyGuard?"*
+- **Your Viva Spoken Answer:**
+  > *"A closure is created when an inner function retains access to the variables of its enclosing lexical scope even after the outer function has finished executing. In PrivacyGuard, we use closures in `createRateLimiter` to maintain private sliding-window counters (`count`, `windowStart`) and in `createAuditLogger` to encapsulate an immutable audit log. This guarantees that rate-limiting thresholds and security audit entries cannot be manipulated from outside the function, ensuring memory safety and clean module encapsulation without relying on global state."*
+
+---
+
+## JavaScript — Event loop
+### JavaScript — Event loop (0.1 pts • Frontend)
+- **Where in repository:**
+  - `backend/services/js_concepts.js` (`runEventLoopDemonstration`)
+  - `server.js` (`/api/v1/js/event-loop`, `/api/v1/js/concepts`)
+  - `tests/test_suite.js` (Test 24e)
+- **Core Concepts & Execution Priority:**
+  1. **Call Stack (Synchronous):** Immediate frame execution.
+  2. **Microtask Queue:** Highest priority asynchronous tasks; drained completely before the next event loop tick.
+     - `Promise.then` / `.catch` / `.finally`
+     - `queueMicrotask()`
+     - Node.js `process.nextTick()`
+  3. **Macrotask Queue (Task Queue):** Lower priority asynchronous tasks scheduled for subsequent event loop ticks:
+     - `setTimeout()` / `setInterval()`
+     - `setImmediate()` (Node.js)
+     - I/O events & Network callbacks
+  - **Demonstration Trace in `runEventLoopDemonstration()`:**
+    1. Synchronous Code runs first: `"1. Synchronous (Call Stack)"`
+    2. Microtasks drain immediately after call stack empties: `"2. Microtask (Promise.then)"` and `"3. Microtask (queueMicrotask)"`
+    3. Macrotasks execute in the next tick: `"4. Macrotask (setTimeout 0ms)"`
+- **Examiner Question:** *"Explain the difference between microtasks and macrotasks in the JavaScript Event Loop."*
+- **Your Viva Spoken Answer:**
+  > *"JavaScript is single-threaded and coordinates non-blocking I/O using the Event Loop. Synchronous code executes immediately on the Call Stack. When asynchronous operations finish, their callbacks are queued into either the Microtask Queue or the Macrotask Queue. Microtasks—such as `Promise.then` and `queueMicrotask`—have strict priority: after every call stack execution, the runtime completely exhausts the microtask queue before picking up a macrotask. Macrotasks—such as `setTimeout` and network I/O—run in subsequent ticks. In our test `runEventLoopDemonstration`, a `Promise.then` scheduled after a `setTimeout(0)` always resolves before the timer callback fires."*
+
+---
+
+## JavaScript — Hoisting
+### JavaScript — Hoisting (0.1 pts • Frontend)
+- **Where in repository:**
+  - `backend/services/js_concepts.js` (`testHoistingBehaviors`)
+  - `server.js` (`/api/v1/js/hoisting`, `/api/v1/js/concepts`)
+  - `tests/test_suite.js` (Test 24f)
+- **Core Concepts & Mechanics:**
+  - **Execution Context Phases:**
+    - **Creation Phase:** Memory allocation for variable and function declarations.
+    - **Execution Phase:** Line-by-line assignment and execution.
+  - **Hoisting Behaviors by Declaration Type:**
+    1. **Function Declarations:** Fully hoisted along with their function body. Can be safely invoked anywhere in the scope, even before their declaration line.
+    2. **`var` Declarations:** Hoisted to the top of their function/global scope, but initialized with `undefined`. Accessing a `var` before its assignment yields `undefined` rather than an error.
+    3. **`let` and `const` Declarations:** Hoisted into the **Temporal Dead Zone (TDZ)**. They exist in memory but remain uninitialized from the start of the block until the declaration line is reached. Accessing them before declaration throws a `ReferenceError`.
+- **Examiner Question:** *"What is hoisting in JavaScript, and how do var, let, and function declarations differ?"*
+- **Your Viva Spoken Answer:**
+  > *"Hoisting is JavaScript's compile-phase behavior where variable and function declarations are allocated memory before code execution begins. Function declarations are hoisted with their complete implementation, allowing them to be called before their definition line. In contrast, `var` declarations are hoisted and initialized to `undefined`, which can cause subtle runtime bugs. Modern `let` and `const` declarations are also hoisted, but they remain in the Temporal Dead Zone (TDZ) until execution reaches their assignment line; accessing them prematurely throws a `ReferenceError`. In PrivacyGuard, we use `const` and `let` exclusively to guarantee block-scoped immutability and eliminate hoisting bugs."*
+
+---
+
+---
+
 ## ⚡ How to Run & Verify All Concepts in 3 Commands
 
 1. **Run Full 40-Test Verification Suite (100% Pass Rate):**

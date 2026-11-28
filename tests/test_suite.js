@@ -117,6 +117,24 @@ async function runTestSuite() {
         assert.strictEqual(monitor.getSummary().totalRequests, 1);
     });
 
+    it("7b. Prompt engineering (0.2 pts • AI App Eng) — Role-delimited few-shot prompts with XML defense boundaries and schema enforcement", () => {
+        const engine = new aiSuite.PromptEngineeringEngine();
+        const entities = [
+            { type: "merchant", value: "Uber India" },
+            { type: "bank_account", value: "4821 0098 7712" }
+        ];
+        const promptData = engine.buildPrompt("expense_reimbursement", entities);
+        assert.ok(promptData.systemPrompt.includes("PrivacyGuard AI Compliance Officer"));
+        assert.ok(promptData.fewShotExamples.length >= 1);
+        assert.ok(promptData.userPrompt.includes("<untrusted_entities>"));
+        
+        const decision = engine.evaluateStructuredOutput("expense_reimbursement", entities);
+        assert.strictEqual(decision.total_keep, 1);
+        assert.strictEqual(decision.total_protect, 1);
+        assert.strictEqual(decision.decisions[0].decision, "KEEP");
+        assert.strictEqual(decision.decisions[1].decision, "PROTECT");
+    });
+
     // ========================================================================
     // DOMAIN 2: Auth & Security (6 Concepts)
     // ========================================================================
@@ -314,6 +332,51 @@ async function runTestSuite() {
         assert.ok(code.includes("#/scan"));
         assert.ok(code.includes("#/purpose"));
         assert.ok(code.includes("#/protect"));
+    });
+
+    await itAsync("24c. JavaScript — async/await (0.1 pts • Frontend) — Non-blocking Promise.all concurrency with try/catch", async () => {
+        const res = await jsConcepts.performAsyncPipeline([
+            "Contact support at dev@privacyguard.local",
+            "Transaction reference TXN84927361"
+        ]);
+        assert.strictEqual(res.success, true);
+        assert.strictEqual(res.totalScanned, 2);
+        assert.strictEqual(res.totalDetected, 1);
+        assert.ok(Array.isArray(res.results));
+    });
+
+    it("24d. JavaScript — Closures (0.1 pts • Frontend) — Lexical scoping and private state encapsulation", () => {
+        const limiter = jsConcepts.createRateLimiter(2, 5000);
+        const r1 = limiter();
+        const r2 = limiter();
+        const r3 = limiter();
+        assert.strictEqual(r1.allowed, true);
+        assert.strictEqual(r2.allowed, true);
+        assert.strictEqual(r3.allowed, false);
+
+        const logger = jsConcepts.createAuditLogger("closure_test");
+        logger.log("ACTION_1");
+        logger.log("ACTION_2");
+        assert.strictEqual(logger.getCount(), 2);
+        const history = logger.getHistory();
+        history.push({ fake: "injection" });
+        assert.strictEqual(logger.getCount(), 2, "Internal logs must be immutable from outside");
+    });
+
+    await itAsync("24e. JavaScript — Event loop (0.1 pts • Frontend) — Call stack, Microtask Queue, and Macrotask Queue ordering", async () => {
+        const order = await jsConcepts.runEventLoopDemonstration();
+        assert.strictEqual(order[0], "1. Synchronous (Call Stack)");
+        assert.strictEqual(order[1], "2. Microtask (Promise.then)");
+        assert.strictEqual(order[2], "3. Microtask (queueMicrotask)");
+        assert.strictEqual(order[3], "4. Macrotask (setTimeout 0ms)");
+    });
+
+    it("24f. JavaScript — Hoisting (0.1 pts • Frontend) — Function declaration hoisting, var undefined, let/const TDZ", () => {
+        const res = jsConcepts.testHoistingBehaviors();
+        assert.strictEqual(res.hoistedFunctionResult, "Function declaration was hoisted successfully!");
+        assert.strictEqual(res.varBeforeAssignment, undefined);
+        assert.strictEqual(res.varAfterAssignment, "PrivacyGuard-Secure-Value");
+        assert.ok(res.tdzExplanation.includes("Temporal Dead Zone"));
     });
 
     // ========================================================================

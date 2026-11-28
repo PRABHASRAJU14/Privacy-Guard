@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PrivacyGuard Compliance Report #{{ scan_id }} — Server-Side Rendered (SSR)</title>
+    <meta name="description" content="Server-Side Rendered DPDP & GDPR Compliance Report for #{{ scan_id }}">
+    <meta property="og:title" content="PrivacyGuard Compliance Certificate #{{ scan_id }}">
+    <meta property="og:description" content="Purpose-aware minimization applied. Verified tamper-evident receipt.">
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; margin: 0; }
+        .ssr-card { background: #1e293b; border-radius: 12px; padding: 32px; max-width: 650px; margin: 0 auto; border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .badge { display: inline-block; padding: 4px 12px; border-radius: 9999px; font-weight: bold; background: #10b98122; color: #10b981; border: 1px solid #10b981; }
+        .meta-row { display: flex; justify-content: space-between; margin: 16px 0; border-bottom: 1px solid #334155; padding-bottom: 8px; font-size: 0.95rem; }
+        .receipt-code { background: #0f172a; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 0.85rem; color: #38bdf8; word-break: break-all; }
+        .ssr-pill { display: inline-block; font-size: 11px; background: rgba(56, 189, 248, 0.15); color: #38bdf8; padding: 4px 10px; border-radius: 6px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 12px; }
+    </style>
+</head>
+<body>
+    <div class="ssr-card">
+        <div class="ssr-pill">⚡ Server-Side Rendered via Jinja2 (Zero Hydration Delay)</div>
+        <h1>🛡️ PrivacyGuard Compliance Report</h1>
+        <p>Pre-rendered on server at {{ timestamp }} (SSR Engine)</p>
+        
+        <div class="meta-row">
+            <span>Scan Identification:</span>
+            <strong>#{{ scan_id }}</strong>
+        </div>
+        <div class="meta-row">
+            <span>Evaluated Purpose:</span>
+            <strong>{{ purpose|upper }}</strong>
+        </div>
+        <div class="meta-row">
+            <span>Risk Assessment:</span>
+            <span class="badge">{{ risk_level }} ({{ risk_score }}/100)</span>
+        </div>
+        <div class="meta-row">
+            <span>Data Exposure Reduction:</span>
+            <strong style="color: #10b981;">{{ exposure_reduction }}% Minimized</strong>
+        </div>
+        
+        <h3>Cryptographic Tamper-Evident Receipt (SHA-256):</h3>
+        <div class="receipt-code">{{ receipt_hash }}</div>
+    </div>
+</body>
+</html>

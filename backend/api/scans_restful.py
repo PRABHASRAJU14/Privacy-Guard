@@ -66,7 +66,7 @@ async def create_scan(payload: ScanCreatePayload, response: Response):
     """
     if not payload.text or not payload.text.strip():
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
             detail="Field 'text' must not be empty."
         )
 
@@ -188,9 +188,11 @@ async def status_404_not_found():
     raise HTTPException(status_code=404, detail="404 Not Found — Resource does not exist.")
 
 
-@router.get("/status-codes/422", status_code=status.HTTP_422_UNPROCESSABLE_ENTITY)
+HTTP_422_CODE = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+
+@router.get("/status-codes/422", status_code=HTTP_422_CODE)
 async def status_422_unprocessable():
-    raise HTTPException(status_code=422, detail="422 Unprocessable Entity — Validation failure.")
+    raise HTTPException(status_code=HTTP_422_CODE, detail="422 Unprocessable Entity — Validation failure.")
 
 
 @router.get("/status-codes/500", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)

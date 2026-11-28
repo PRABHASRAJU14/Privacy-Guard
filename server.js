@@ -1316,8 +1316,8 @@ const server = http.createServer((req, res) => {
             }
 
             // 5. Server-Side Rendering (SSR) (0.5 pts • System & Integration)
-            if ((pathname.startsWith("/ssr/report/") || pathname.startsWith("/ssr/compliance/") || pathname.startsWith("/ssr/scan/")) && req.method === "GET") {
-                const id = pathname.replace(/^\/ssr\/(?:report|compliance|scan)\//, "") || "scan-001";
+            if ((pathname === "/ssr" || pathname === "/ssr/" || pathname === "/ssr/report" || pathname === "/ssr/report/" || pathname === "/render" || pathname.startsWith("/ssr/report/") || pathname.startsWith("/ssr/compliance/") || pathname.startsWith("/ssr/scan/")) && req.method === "GET") {
+                const id = pathname.replace(/^\/ssr\/(?:report|compliance|scan)\/?/, "").replace(/^\/(?:ssr|render)\/?/, "") || "scan-001";
                 const scan = scansStore.get(id) || {
                     id,
                     purpose: "expense_reimbursement",

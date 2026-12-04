@@ -179,9 +179,20 @@ async def delete_scan(scan_id: str, x_user_role: Optional[str] = Header(default=
 
 
 @router.options("", status_code=status.HTTP_204_NO_CONTENT)
-async def options_scans(response: Response):
-    """Pre-flight CORS options returning allowed methods."""
-    response.headers["Allow"] = "GET, POST, PUT, DELETE, OPTIONS"
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+async def options_scans():
+    """Pre-flight CORS options returning allowed methods on scans collection."""
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Allow": "GET, POST, OPTIONS"},
+    )
+
+
+@router.options("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def options_scan_item():
+    """Pre-flight CORS options returning allowed methods on a scan item."""
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Allow": "GET, PUT, DELETE, OPTIONS"},
+    )
 
 

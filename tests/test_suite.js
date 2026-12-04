@@ -776,6 +776,35 @@ async function runTestSuite() {
         const jwt401 = await dispatchRequest("POST", "/api/auth/jwt/verify", { token: "invalid.jwt.token" });
         assert.strictEqual(jwt401.status, 401);
         assert.strictEqual(jwt401.headers["www-authenticate"], "Bearer");
+
+        // Additional strict status code assertions across signin, validation, 404, 405, webhook
+        const unknownSignin401 = await dispatchRequest("POST", "/api/auth/signin", { username: "nonexistent", password: "bad" });
+        assert.strictEqual(unknownSignin401.status, 401);
+        assert.strictEqual(unknownSignin401.headers["www-authenticate"], "Bearer");
+
+        const purpose422 = await dispatchRequest("POST", "/api/analyze/purpose", { purpose: "" });
+        assert.strictEqual(purpose422.status, 422);
+
+        const copilot422 = await dispatchRequest("POST", "/api/ai/copilot", { prompt: "   " });
+        assert.strictEqual(copilot422.status, 422);
+
+        const api404 = await dispatchRequest("GET", "/api/nonexistent-endpoint");
+        assert.strictEqual(api404.status, 404);
+
+        const billing405 = await dispatchRequest("GET", "/api/billing/checkout");
+        assert.strictEqual(billing405.status, 405);
+        assert.strictEqual(billing405.headers.allow, "POST");
+
+        const webhook400 = await dispatchRequest("POST", "/api/billing/webhook", { type: "checkout.session.completed" });
+        assert.strictEqual(webhook400.status, 400);
+
+        const webhook200 = await dispatchRequest(
+            "POST",
+            "/api/billing/webhook",
+            { type: "checkout.session.completed" },
+            { "stripe-signature": "t=1700000000,v1=demo" }
+        );
+        assert.strictEqual(webhook200.status, 200);
     });
 
     console.log("\n========================================================");

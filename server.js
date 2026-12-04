@@ -31,8 +31,11 @@ const { RelationalSQLStore } = require("./backend/database/sql_advanced");
 const systemIntegration = require("./backend/services/system_integration_service");
 const {
     sendJson,
+    sendCreated,
+    sendNoContent,
     sendError,
     sendMethodNotAllowed,
+    attachResponseStatusHelpers,
 } = require("./backend/services/http_status_handler");
 
 // Import Universal Domain-Specific Loggers (Every Logger has its own matters)
@@ -204,16 +207,15 @@ function rateLimitMiddleware(req, res, next) {
             ip: req.socket.remoteAddress || "127.0.0.1",
             retryAfterMs: check.resetInMs
         });
-        res.writeHead(429, {
-            "Content-Type": "application/json",
-            "Retry-After": String(retryAfterSec)
-        });
-        res.end(JSON.stringify({
-            status: 429,
-            error: "Too Many Requests",
-            message: "Rate limit exceeded. Please try again shortly.",
-            retryAfterMs: check.resetInMs
-        }));
+        res.status(429).json(
+            {
+                status: 429,
+                error: "Too Many Requests",
+                message: "Rate limit exceeded. Please try again shortly.",
+                retryAfterMs: check.resetInMs
+            },
+            { "Retry-After": String(retryAfterSec) }
+        );
         return;
     }
     next();
@@ -227,6 +229,7 @@ const middlewares = [
 ];
 
 function applyMiddlewares(req, res, finalHandler) {
+    attachResponseStatusHelpers(res);
     let index = 0;
     function next(err) {
         if (err) {
@@ -250,9 +253,9 @@ const HTTP_STATUS_LABELS = {
     404: "Not Found",
     405: "Method Not Allowed",
     409: "Conflict",
-    413: "Payload Too Large",
+    413: "Content Too Large",
     415: "Unsupported Media Type",
-    422: "Unprocessable Entity",
+    422: "Unprocessable Content",
     429: "Too Many Requests",
     500: "Internal Server Error"
 };
@@ -264,12 +267,12 @@ function errorHandlerMiddleware(err, req, res) {
         console.error("[ServerError]", err);
     }
     if (!res.headersSent) {
-        res.writeHead(statusCode, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({
+        sendJson(res, statusCode, {
+            success: false,
             status: statusCode,
             error: errorLabel,
             message: statusCode < 500 || NODE_ENV === "development" ? err.message : "An unexpected server error occurred."
-        }));
+        });
     }
 }
 
@@ -578,8 +581,7 @@ const server = http.createServer((req, res) => {
         try {
             // Handle OPTIONS pre-flight -> 204 No Content
             if (req.method === "OPTIONS") {
-                res.writeHead(204);
-                res.end();
+                sendNoContent(res, { Allow: "GET, POST, PUT, PATCH, DELETE, OPTIONS" });
                 return;
             }
 
@@ -638,15 +640,11 @@ const server = http.createServer((req, res) => {
                 };
                 scansStore.set(newId, scanRecord);
 
-                res.writeHead(201, {
-                    "Content-Type": "application/json",
-                    "Location": `/api/v1/scans/${newId}`
-                });
-                res.end(JSON.stringify({
+                sendCreated(res, `/api/v1/scans/${newId}`, {
                     status: 201,
                     message: "Scan resource created successfully",
                     data: scanRecord
-                }));
+                });
                 return;
             }
 
@@ -815,28 +813,34 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/auth/signin" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (!body.username || typeof body.username !== "string" || !body.password || typeof body.password !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Fields 'username' and 'password' are required." }));
+                    sendError(res, 422, "Fields 'username' and 'password' are required.");
                     return;
                 }
-                const username = body.username.trim();
-                const storedUser = serverUsersStore.get(username.toLowerCase());
-                if (storedUser && storedUser.password !== body.password) {
-                    res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
-                    res.end(JSON.stringify({ status: 401, error: "Unauthorized", message: "Invalid username or password." }));
+                const identifier = body.username.trim().toLowerCase();
+                let storedUser = serverUsersStore.get(identifier);
+                if (!storedUser) {
+                    for (const candidate of serverUsersStore.values()) {
+                        if (candidate.email && candidate.email.toLowerCase() === identifier) {
+                            storedUser = candidate;
+                            break;
+                        }
+                    }
+                }
+                if (!storedUser || storedUser.password !== body.password) {
+                    sendError(res, 401, "Invalid username or password.", { "WWW-Authenticate": "Bearer" });
                     return;
                 }
-                const role = storedUser ? storedUser.role : (username === "admin" ? "admin" : "user");
+                const username = storedUser.username;
+                const role = storedUser.role || (username === "admin" ? "admin" : "user");
                 const token = authSecurity.JWTService.sign({ sub: username, username, role }, 3600);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({
+                sendJson(res, 200, {
                     success: true,
                     status: 200,
                     message: `Welcome back, ${username}!`,
                     username,
-                    email: storedUser ? storedUser.email : (username.includes("@") ? username : `${username.toLowerCase().replace(/\s+/g, "")}@privacyguard.local`),
+                    email: storedUser.email,
                     token
-                }));
+                });
                 return;
             }
 
@@ -1111,9 +1115,8 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             if (pathname === "/api/ai/copilot" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                if (typeof body.prompt !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'prompt' must be a string." }));
+                if (typeof body.prompt !== "string" || !body.prompt.trim()) {
+                    sendError(res, 422, "Field 'prompt' is required and must be a non-empty string.");
                     return;
                 }
                 const userPrompt = body.prompt;
@@ -1212,16 +1215,15 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/analyze/purpose" && req.method === "POST") {
                 const data = await readJsonBody(req);
-                if (data.detected !== undefined && !Array.isArray(data.detected)) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Field 'detected' must be an array."
-                    }));
+                if (typeof data.purpose !== "string" || !data.purpose.trim()) {
+                    sendError(res, 422, "Field 'purpose' is required and must be a non-empty string.");
                     return;
                 }
-                const purpose = data.purpose || "expense_reimbursement";
+                if (data.detected !== undefined && !Array.isArray(data.detected)) {
+                    sendError(res, 422, "Field 'detected' must be an array.");
+                    return;
+                }
+                const purpose = data.purpose.trim();
                 const result = analyzePurpose(purpose, data.detected || []);
                 // Domain Logger for Purpose Policy Minimization matter
                 securityLogger.info("PURPOSE_MINIMIZATION_ANALYSIS", `Evaluated policy '${purpose}': ${result.total_keep} items kept, ${result.total_protect} items flagged for protection`, {
@@ -1237,12 +1239,18 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/protect/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
                 if (typeof data.text !== "string" || !data.text.trim()) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Field 'text' is required and must be a non-empty string."
-                    }));
+                    sendError(res, 422, "Field 'text' is required and must be a non-empty string.");
+                    return;
+                }
+                if (data.detected !== undefined && !Array.isArray(data.detected)) {
+                    sendError(res, 422, "Field 'detected' must be an array.");
+                    return;
+                }
+                if (
+                    data.decisions !== undefined &&
+                    (typeof data.decisions !== "object" || data.decisions === null || Array.isArray(data.decisions))
+                ) {
+                    sendError(res, 422, "Field 'decisions' must be an object mapping entity types to actions.");
                     return;
                 }
                 const result = redactText(data.text, data.detected || [], data.decisions || {});
@@ -1487,11 +1495,19 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const session = await paymentGateway.createCheckoutSession(body.userId || "usr-101", plan);
-                res.writeHead(201, {
-                    "Content-Type": "application/json",
-                    "Location": `/api/billing/sessions/${session.sessionId || "latest"}`
-                });
-                res.end(JSON.stringify({ status: 201, ...session }));
+                sendCreated(res, `/api/billing/sessions/${session.sessionId || "latest"}`, { status: 201, ...session });
+                return;
+            }
+
+            if (pathname === "/api/billing/webhook" && req.method === "POST") {
+                const body = await readJsonBody(req);
+                const sig = req.headers["stripe-signature"] || body.signature || "";
+                const verification = paymentGateway.verifyWebhookSignature(JSON.stringify(body), sig);
+                if (!verification.verified) {
+                    sendError(res, 400, verification.error || "Invalid webhook signature.");
+                    return;
+                }
+                sendJson(res, 200, { status: 200, received: true, ...verification });
                 return;
             }
 
@@ -1662,8 +1678,27 @@ const server = http.createServer((req, res) => {
                 "/api/upload": "POST",
                 "/api/v1/scans": "GET, POST, OPTIONS",
                 "/api/v1/admin/audit-export": "GET",
+                "/api/v1/mongo/audits": "GET, POST",
+                "/api/v1/mongo/relationships": "GET",
+                "/api/v1/logs": "GET",
+                "/api/v1/logs/stats": "GET",
+                "/api/v1/logs/stream": "GET",
                 "/api/auth/signin": "POST",
-                "/api/auth/signup": "POST"
+                "/api/auth/signup": "POST",
+                "/api/auth/jwt/sign": "POST",
+                "/api/auth/jwt/verify": "POST",
+                "/api/auth/hash": "POST",
+                "/api/billing/checkout": "POST",
+                "/api/billing/webhook": "POST",
+                "/api/jobs": "GET",
+                "/api/ws/status": "GET",
+                "/api/ws/broadcast": "POST",
+                "/api/ai/copilot": "POST",
+                "/api/ai/agent": "POST",
+                "/api/ai/eval": "GET",
+                "/api/ai/stream": "GET",
+                "/api/ai/rag": "POST",
+                "/api/ai/cost": "GET"
             };
             if (ALLOWED_METHODS_BY_ROUTE[pathname]) {
                 sendMethodNotAllowed(res, req.method, pathname, ALLOWED_METHODS_BY_ROUTE[pathname]);
@@ -1677,10 +1712,18 @@ const server = http.createServer((req, res) => {
                 sendMethodNotAllowed(res, req.method, pathname, ["GET", "DELETE"]);
                 return;
             }
+            if (pathname.startsWith("/api/")) {
+                sendError(res, 404, `API endpoint '${pathname}' was not found.`);
+                return;
+            }
 
             // ----------------------------------------------------------------
             // J. STATIC FILE SERVING & CLIENT-SIDE REACT APP
             // ----------------------------------------------------------------
+            if (pathname.includes("..")) {
+                sendError(res, 400, "Invalid path traversal sequence in URL.");
+                return;
+            }
             let filePath = "";
             if (pathname === "/" || pathname === "/index.html") {
                 filePath = path.join(FRONTEND_DIR, "html", "landing.html");
@@ -1709,8 +1752,7 @@ const server = http.createServer((req, res) => {
 
             fs.stat(filePath, (err, stats) => {
                 if (err || !stats.isFile()) {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found", path: pathname }));
+                    sendError(res, 404, `Resource '${pathname}' not found.`);
                     return;
                 }
 

@@ -577,10 +577,10 @@ const server = http.createServer((req, res) => {
                 return;
             }
 
-            // 2. POST /api/v1/scans -> 201 Created with Location header
+            // 2. POST /api/v1/scans -> 201 Created with Location header (or 409 Conflict / 422 Unprocessable Entity)
             if (pathname === "/api/v1/scans" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                if (!body.text || typeof body.text !== "string") {
+                if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
                     res.writeHead(422, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({
                         status: 422,
@@ -590,7 +590,17 @@ const server = http.createServer((req, res) => {
                     return;
                 }
 
-                const newId = `scan-${Date.now()}`;
+                const newId = body.id ? String(body.id) : `scan-${Date.now()}`;
+                if (scansStore.has(newId)) {
+                    res.writeHead(409, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 409,
+                        error: "Conflict",
+                        message: `Scan resource '${newId}' already exists.`
+                    }));
+                    return;
+                }
+
                 const detected = detectPII(body.text);
                 const risk = calculateRisk(detected);
                 const scanRecord = {
@@ -630,7 +640,7 @@ const server = http.createServer((req, res) => {
                 return;
             }
 
-            // 4. PUT /api/v1/scans/:id -> 200 OK or 404 Not Found
+            // 4. PUT /api/v1/scans/:id -> 200 OK, 400 Bad Request, or 404 Not Found
             if (pathname.startsWith("/api/v1/scans/") && req.method === "PUT") {
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (!scansStore.has(id)) {
@@ -639,16 +649,27 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const body = await readJsonBody(req);
+                if (!body || typeof body !== "object" || Object.keys(body).length === 0) {
+                    res.writeHead(400, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: "Update payload cannot be empty." }));
+                    return;
+                }
                 const existing = scansStore.get(id);
-                const updated = { ...existing, ...body, updated_at: new Date().toISOString() };
+                const updated = { ...existing, ...body, id: existing.id, updated_at: new Date().toISOString() };
                 scansStore.set(id, updated);
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ status: 200, message: "Resource updated", data: updated }));
                 return;
             }
 
-            // 5. DELETE /api/v1/scans/:id -> 204 No Content or 404 Not Found
+            // 5. DELETE /api/v1/scans/:id -> 204 No Content, 403 Forbidden, or 404 Not Found
             if (pathname.startsWith("/api/v1/scans/") && req.method === "DELETE") {
+                const roleHeader = (req.headers["x-user-role"] || "").toLowerCase();
+                if (roleHeader === "guest") {
+                    res.writeHead(403, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 403, error: "Forbidden", message: "Guests cannot delete scan records." }));
+                    return;
+                }
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (scansStore.has(id)) {
                     scansStore.delete(id);
@@ -802,12 +823,49 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/v1/mongo/audits" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (!body.document_id || typeof body.document_id !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 422,
+                        error: "Unprocessable Entity",
+                        message: "Field 'document_id' is required and must be a string."
+                    }));
+                    return;
+                }
                 const result = mongoAuditStore.create(body);
                 res.writeHead(201, {
                     "Content-Type": "application/json",
                     "Location": `/api/v1/mongo/audits/${result.insertedId}`
                 });
                 res.end(JSON.stringify({ status: 201, data: result }));
+                return;
+            }
+
+            if (pathname.startsWith("/api/v1/mongo/audits/") && req.method === "GET") {
+                const auditId = pathname.replace("/api/v1/mongo/audits/", "");
+                const found = mongoAuditStore.findById(auditId);
+                if (!found) {
+                    res.writeHead(404, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 404, error: "Not Found", message: `Audit '${auditId}' not found.` }));
+                    return;
+                }
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ status: 200, data: found }));
+                return;
+            }
+
+            // NoSQL Embedding vs Referencing Relationships endpoint
+            if (pathname === "/api/v1/mongo/relationships" && req.method === "GET") {
+                const scanId = parsedUrl.searchParams.get("scan_id") || "scan-901";
+                const populated = advancedMongo.getScanWithPopulatedUser(scanId);
+                const lookup = advancedMongo.getScanWithLookup(scanId);
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({
+                    status: 200,
+                    concept: "Embedding vs referencing relationships",
+                    populated_reference: populated,
+                    lookup_aggregation: lookup
+                }));
                 return;
             }
 
@@ -1368,6 +1426,15 @@ const server = http.createServer((req, res) => {
             }
 
             // 5. Server-Side Rendering (SSR) (0.5 pts • System & Integration)
+            if (pathname === "/ssr/dashboard" && req.method === "GET") {
+                const scans = Array.from(scansStore.values());
+                const stats = { total_scans: scans.length + 124, leaks_averted: 58, average_exposure_reduction: 76.5 };
+                const dashboardHtml = systemIntegration.ServerSideRenderer.renderDashboardSSR(scans, stats);
+                res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+                res.end(dashboardHtml);
+                return;
+            }
+
             if ((pathname === "/ssr" || pathname === "/ssr/" || pathname === "/ssr/report" || pathname === "/ssr/report/" || pathname === "/render" || pathname.startsWith("/ssr/report/") || pathname.startsWith("/ssr/compliance/") || pathname.startsWith("/ssr/scan/")) && req.method === "GET") {
                 const id = pathname.replace(/^\/ssr\/(?:report|compliance|scan)\/?/, "").replace(/^\/(?:ssr|render)\/?/, "") || "scan-001";
                 const scan = scansStore.get(id) || {

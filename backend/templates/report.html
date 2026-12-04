@@ -41,6 +41,22 @@
         
         <h3>Cryptographic Tamper-Evident Receipt (SHA-256):</h3>
         <div class="receipt-code">{{ receipt_hash }}</div>
+
+        {% if recent_scans %}
+        <h3 style="margin-top: 24px;">Recent Server-Rendered Audit Trail ({{ stats.total_scans }} Total Scans):</h3>
+        <div>
+            {% for item in recent_scans %}
+            <div class="meta-row">
+                <span>Scan #{{ item.id }} ({{ item.input_type|upper }}) — {{ item.purpose or 'general_sharing' }}</span>
+                <strong>{{ item.protection_percentage }}% Reduced</strong>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="color: #94a3b8; font-size: 0.85rem; margin-top: 18px;">
+            Live SQLite audit trail initialized; zero PII stored on disk.
+        </p>
+        {% endif %}
     </div>
 </body>
 </html>

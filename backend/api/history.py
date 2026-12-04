@@ -3,6 +3,11 @@ import logging
 from fastapi import APIRouter, Query, HTTPException, status
 from backend.schemas.history import HistoryResponse, StatsResponse, PrivacyStats
 from backend.database.models import get_history, get_privacy_stats
+from backend.schemas import (
+    demonstrate_embedding_relationship,
+    demonstrate_referencing_relationship,
+    get_mongodb_relationship_summary,
+)
 
 logger = logging.getLogger("privacyguard.api.history")
 
@@ -56,3 +61,19 @@ async def get_stats() -> StatsResponse:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to compute privacy statistics.",
         )
+
+
+@router.get(
+    "/mongo/relationships",
+    status_code=status.HTTP_200_OK,
+    summary="Inspect MongoDB Embedding vs Referencing relationship models",
+)
+async def get_mongo_relationships():
+    """Returns embedded and referenced MongoDB document structures and $lookup architecture."""
+    return {
+        "status": 200,
+        "concept": "Embedding vs referencing relationships",
+        "embedded_example": demonstrate_embedding_relationship(),
+        "referenced_example": demonstrate_referencing_relationship(),
+        "decision_matrix": get_mongodb_relationship_summary(),
+    }

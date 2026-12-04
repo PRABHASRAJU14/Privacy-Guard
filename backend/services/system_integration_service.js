@@ -240,23 +240,96 @@ class ScheduledJobManager {
 // ============================================================================
 // 5. SERVER-SIDE RENDERING (SSR) (0.5 pts)
 // ============================================================================
+let React = null;
+let ReactDOMServer = null;
+try {
+    React = require("react");
+    ReactDOMServer = require("react-dom/server");
+} catch (err) {
+    React = null;
+    ReactDOMServer = null;
+}
+
 class ServerSideRenderer {
+    static _escapeHtml(val) {
+        return String(val ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+    }
+
     /**
-     * Compiles complete server-side HTML with dynamic data and OpenGraph metadata
-     * without client-side hydration delay.
+     * Compiles complete server-side HTML using ReactDOMServer.renderToString (when available)
+     * with pre-hydrated initial state (`window.__INITIAL_SSR_STATE__`) and OpenGraph SEO metadata.
      */
     static renderComplianceReportHTML(scanData) {
         const { id, purpose, risk_score, risk_level, exposure_reduction, receipt_hash, user_name } = scanData;
         const statusColor = risk_score >= 70 ? "#ef4444" : (risk_score >= 40 ? "#f59e0b" : "#10b981");
+        const renderedAt = new Date().toUTCString();
+        const safePurpose = (purpose || "general_sharing").toUpperCase();
+        const safeHash = receipt_hash || "e4f9b872c019a746538d";
+
+        let bodyMarkup = "";
+        if (React && ReactDOMServer && typeof ReactDOMServer.renderToString === "function") {
+            const e = React.createElement;
+            const tree = e(
+                "div",
+                { className: "ssr-card", "data-ssr-engine": "react-dom-server" },
+                e("h1", null, "🛡️ PrivacyGuard Compliance Report"),
+                e("p", null, `Pre-rendered on server at ${renderedAt} (SSR via ReactDOMServer.renderToString)`),
+                e("div", { className: "meta-row" }, e("span", null, "Scan Identification:"), e("strong", null, `#${id}`)),
+                e("div", { className: "meta-row" }, e("span", null, "Evaluated Purpose:"), e("strong", null, safePurpose)),
+                e("div", { className: "meta-row" }, e("span", null, "Risk Assessment:"), e("span", { className: "badge" }, `${risk_level} (${risk_score}/100)`)),
+                e("div", { className: "meta-row" }, e("span", null, "Data Exposure Reduction:"), e("strong", { style: { color: "#10b981" } }, `${exposure_reduction}% Minimized`)),
+                e("h3", null, "Cryptographic Tamper-Evident Receipt (SHA-256):"),
+                e("div", { className: "receipt-code" }, safeHash)
+            );
+            bodyMarkup = ReactDOMServer.renderToString(tree);
+        } else {
+            bodyMarkup = `<div class="ssr-card" data-ssr-engine="node-template">
+        <h1>🛡️ PrivacyGuard Compliance Report</h1>
+        <p>Pre-rendered on server at ${renderedAt} (SSR)</p>
+        <div class="meta-row">
+            <span>Scan Identification:</span>
+            <strong>#${this._escapeHtml(id)}</strong>
+        </div>
+        <div class="meta-row">
+            <span>Evaluated Purpose:</span>
+            <strong>${this._escapeHtml(safePurpose)}</strong>
+        </div>
+        <div class="meta-row">
+            <span>Risk Assessment:</span>
+            <span class="badge">${this._escapeHtml(risk_level)} (${this._escapeHtml(risk_score)}/100)</span>
+        </div>
+        <div class="meta-row">
+            <span>Data Exposure Reduction:</span>
+            <strong style="color: #10b981;">${this._escapeHtml(exposure_reduction)}% Minimized</strong>
+        </div>
+        <h3>Cryptographic Tamper-Evident Receipt (SHA-256):</h3>
+        <div class="receipt-code">${this._escapeHtml(safeHash)}</div>
+    </div>`;
+        }
+
+        const initialStateJson = JSON.stringify({
+            id,
+            purpose,
+            risk_score,
+            risk_level,
+            exposure_reduction,
+            receipt_hash: safeHash,
+            user_name: user_name || "Prabhas Raju",
+            renderedAt
+        }).replace(/</g, "\\u003c");
 
         return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>PrivacyGuard Audit Report #${id} — SSR</title>
-    <meta name="description" content="Server-Side Rendered DPDP & GDPR Compliance Report for ${purpose}">
-    <meta property="og:title" content="PrivacyGuard Compliance Certificate #${id}">
-    <meta property="og:description" content="Risk reduced by ${exposure_reduction}%. Safe to share.">
+    <title>PrivacyGuard Audit Report #${this._escapeHtml(id)} — SSR</title>
+    <meta name="description" content="Server-Side Rendered DPDP & GDPR Compliance Report for ${this._escapeHtml(purpose)}">
+    <meta property="og:title" content="PrivacyGuard Compliance Certificate #${this._escapeHtml(id)}">
+    <meta property="og:description" content="Risk reduced by ${this._escapeHtml(exposure_reduction)}%. Safe to share.">
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; padding: 40px; margin: 0; }
         .ssr-card { background: #1e293b; border-radius: 12px; padding: 32px; max-width: 650px; margin: 0 auto; border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
@@ -266,30 +339,39 @@ class ServerSideRenderer {
     </style>
 </head>
 <body>
-    <div class="ssr-card">
-        <h1>🛡️ PrivacyGuard Compliance Report</h1>
-        <p>Pre-rendered on server at ${new Date().toUTCString()} (SSR)</p>
-        
-        <div class="meta-row">
-            <span>Scan Identification:</span>
-            <strong>#${id}</strong>
-        </div>
-        <div class="meta-row">
-            <span>Evaluated Purpose:</span>
-            <strong>${(purpose || "general_sharing").toUpperCase()}</strong>
-        </div>
-        <div class="meta-row">
-            <span>Risk Assessment:</span>
-            <span class="badge">${risk_level} (${risk_score}/100)</span>
-        </div>
-        <div class="meta-row">
-            <span>Data Exposure Reduction:</span>
-            <strong style="color: #10b981;">${exposure_reduction}% Minimized</strong>
-        </div>
-        
-        <h3>Cryptographic Tamper-Evident Receipt (SHA-256):</h3>
-        <div class="receipt-code">${receipt_hash || "e4f9b872c019a746538d"}</div>
-    </div>
+    <div id="ssr-root">${bodyMarkup}</div>
+    <script>window.__INITIAL_SSR_STATE__ = ${initialStateJson};</script>
+</body>
+</html>`;
+    }
+
+    /**
+     * Renders an SSR HTML dashboard listing all server-side scan records for instant first paint.
+     */
+    static renderDashboardSSR(scans = [], stats = {}) {
+        const rowsHtml = scans.map(s => `
+            <tr>
+                <td>#${this._escapeHtml(s.id)}</td>
+                <td>${this._escapeHtml(s.risk_level)} (${this._escapeHtml(s.risk_score)}/100)</td>
+                <td>${this._escapeHtml(s.detected_count)}</td>
+                <td><a href="/ssr/report/${this._escapeHtml(s.id)}" style="color:#38bdf8;">View Report</a></td>
+            </tr>`).join("");
+
+        return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>PrivacyGuard SSR Dashboard</title>
+    <meta name="description" content="Server-Side Rendered PrivacyGuard Scan Telemetry">
+</head>
+<body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:32px;">
+    <h1>🛡️ PrivacyGuard — Server-Side Rendered Dashboard</h1>
+    <p>Total Scans: <strong>${this._escapeHtml(stats.total_scans ?? scans.length)}</strong> | Leaks Averted: <strong>${this._escapeHtml(stats.leaks_averted ?? 0)}</strong></p>
+    <table border="1" cellpadding="8" cellspacing="0" style="border-collapse:collapse;border-color:#334155;">
+        <thead><tr><th>Scan ID</th><th>Risk</th><th>Entities</th><th>Certificate</th></tr></thead>
+        <tbody>${rowsHtml}</tbody>
+    </table>
+    <script>window.__INITIAL_SSR_STATE__ = ${JSON.stringify({ scans, stats }).replace(/</g, "\\u003c")};</script>
 </body>
 </html>`;
     }

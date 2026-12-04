@@ -38,6 +38,7 @@ _scans_db: Dict[str, Dict[str, Any]] = {
 
 
 class ScanCreatePayload(BaseModel):
+    id: Optional[str] = Field(None, description="Optional custom scan ID")
     text: str = Field(..., min_length=1, description="Raw text content to scan")
     purpose: Optional[str] = Field("expense_reimbursement", description="Processing purpose")
 
@@ -70,7 +71,12 @@ async def create_scan(payload: ScanCreatePayload, response: Response):
             detail="Field 'text' must not be empty."
         )
 
-    scan_id = f"scan-{int(time.time() * 1000)}"
+    scan_id = payload.id or f"scan-{int(time.time() * 1000)}"
+    if scan_id in _scans_db:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Scan resource '{scan_id}' already exists."
+        )
     detected = detect_pii(payload.text)
     risk = calculate_risk(detected)
 
@@ -141,6 +147,11 @@ async def update_scan(scan_id: str, payload: ScanUpdatePayload):
         )
     record = _scans_db[scan_id]
     update_data = payload.model_dump(exclude_unset=True)
+    if not update_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Update payload must include at least one modifiable field."
+        )
     record.update(update_data)
     record["updated_at"] = datetime.utcnow().isoformat()
     return {

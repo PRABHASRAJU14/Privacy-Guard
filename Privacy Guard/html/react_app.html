@@ -854,9 +854,17 @@
             );
         }
 
-        // Mount React 18 Root
-        const root = ReactDOM.createRoot(document.getElementById('root'));
-        root.render(<App />);
+        // Mount React 18 Root (Hydrates if SSR markup exists, otherwise renders client root)
+        const container = document.getElementById('root');
+        if (window.__INITIAL_SSR_STATE__) {
+            console.info("Hydrating preloaded SSR state:", window.__INITIAL_SSR_STATE__);
+        }
+        if (container && container.hasChildNodes()) {
+            ReactDOM.hydrateRoot(container, <App />);
+        } else {
+            const root = ReactDOM.createRoot(container);
+            root.render(<App />);
+        }
     </script>
 </body>
 </html>

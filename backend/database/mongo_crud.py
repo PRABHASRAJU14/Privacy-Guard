@@ -16,6 +16,15 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
 from pydantic import BaseModel, Field, field_validator
+from backend.schemas import (
+    FindingEmbedded,
+    ReceiptEmbedded,
+    ScanAuditDocumentEmbedded,
+    UserReference,
+    ScanDocumentReferenced,
+    demonstrate_embedding_relationship,
+    demonstrate_referencing_relationship,
+)
 
 
 # ============================================================================
@@ -178,6 +187,79 @@ def delete_audit_event(event_id: str) -> bool:
     """
     result = _collection.delete_one({"_id": event_id})
     return result.deleted_count > 0
+
+
+# ============================================================================
+# 4. EMBEDDING VS REFERENCING COLLECTIONS & $LOOKUP OPERATIONS
+# ============================================================================
+_users_collection = InMemoryMongoCollection()
+_scans_collection = InMemoryMongoCollection()
+
+
+def create_embedded_scan_audit(
+    scan_id: str,
+    purpose: str,
+    overall_risk: int,
+    findings: List[Dict[str, Any]],
+    receipt_hash: str,
+) -> Dict[str, Any]:
+    """EMBEDDING PATTERN: Stores bounded findings[] and receipt inline inside one scan document."""
+    embedded_findings = [FindingEmbedded(**f) for f in findings]
+    doc = ScanAuditDocumentEmbedded(
+        _id=str(uuid.uuid4())[:24],
+        scan_id=scan_id,
+        purpose=purpose,
+        overall_risk=overall_risk,
+        risk_level="HIGH" if overall_risk >= 70 else ("MEDIUM" if overall_risk >= 40 else "LOW"),
+        findings=embedded_findings,
+        receipt=ReceiptEmbedded(receipt_hash=receipt_hash),
+    )
+    payload = doc.model_dump(by_alias=True)
+    _scans_collection.insert_one(payload)
+    return payload
+
+
+def create_referenced_user_and_scan(
+    username: str,
+    email: str,
+    scan_id: str,
+    purpose: str,
+    risk_score: int,
+) -> Dict[str, Any]:
+    """REFERENCING PATTERN: Stores User in `users` collection and links via `user_id` in `scans`."""
+    user = UserReference(
+        _id=str(uuid.uuid4())[:24],
+        username=username,
+        email=email,
+    )
+    user_payload = user.model_dump(by_alias=True)
+    _users_collection.insert_one(user_payload)
+
+    scan = ScanDocumentReferenced(
+        _id=str(uuid.uuid4())[:24],
+        scan_id=scan_id,
+        user_id=user.id,
+        purpose=purpose,
+        risk_score=risk_score,
+        risk_level="HIGH" if risk_score >= 70 else "LOW",
+    )
+    scan_payload = scan.model_dump(by_alias=True)
+    _scans_collection.insert_one(scan_payload)
+    return {"user": user_payload, "scan": scan_payload}
+
+
+def get_scan_with_lookup_user(scan_id: str) -> Dict[str, Any]:
+    """Resolves a referenced scan -> user relationship equivalent to MongoDB $lookup."""
+    scan = _scans_collection.find_one({"scan_id": scan_id})
+    user = _users_collection.find_one({"_id": scan["user_id"]}) if scan and "user_id" in scan else None
+    return {
+        "lookup_pipeline": [
+            {"$match": {"scan_id": scan_id}},
+            {"$lookup": {"from": "users", "localField": "user_id", "foreignField": "_id", "as": "user_details"}},
+        ],
+        "scan": scan,
+        "populated_user": user,
+    }
 
 
 if __name__ == "__main__":

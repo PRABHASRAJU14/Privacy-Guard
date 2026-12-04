@@ -48,11 +48,17 @@ except (ImportError, Exception):
         def __init__(self, directory: str):
             self.directory = Path(directory)
 
-        def TemplateResponse(self, template_name: str, context: dict, status_code: int = 200):
+        def TemplateResponse(self, request_or_name, name_or_context=None, context: dict = None, status_code: int = 200):
+            if isinstance(request_or_name, str):
+                template_name = request_or_name
+                ctx = name_or_context or {}
+            else:
+                template_name = name_or_context
+                ctx = context or {}
             template_path = self.directory / template_name
             if template_path.exists():
                 content = template_path.read_text(encoding="utf-8")
-                for k, v in context.items():
+                for k, v in ctx.items():
                     if isinstance(v, (str, int, float, bool)):
                         content = content.replace(f"{{{{ {k} }}}}", str(v))
                         content = content.replace(f"{{{{ {k}|upper }}}}", str(v).upper())
@@ -144,20 +150,33 @@ async def websocket_alerts_endpoint(websocket: WebSocket):
 @app.get("/render", response_class=HTMLResponse, tags=["SSR"])
 async def ssr_compliance_report(request: Request, scan_id: str = "scan-001"):
     """Server-side rendered compliance report with zero client-side hydration delay.
-    Renders via Jinja2 template with dynamic data, pre-computed risk metrics, and OpenGraph tags.
+    Renders via Jinja2 template with live SQLite scan data, pre-computed risk metrics, and OpenGraph tags.
     """
+    from backend.database.models import get_history, get_privacy_stats
+
+    recent_scans = []
+    stats_summary = {"total_scans": 0, "leaks_averted": 0, "average_exposure_reduction": 86.5}
+    try:
+        recent_scans = get_history(limit=5)
+        stats_summary = get_privacy_stats()
+    except Exception as db_exc:
+        logger.warning("SSR fallback metrics used: %s", db_exc)
+
+    matched_scan = next((s for s in recent_scans if str(s.get("id")) == str(scan_id)), None)
     context = {
         "request": request,
         "scan_id": scan_id,
-        "purpose": "expense_reimbursement",
-        "risk_score": 0,
-        "risk_level": "SAFE",
-        "exposure_reduction": 86.5,
-        "receipt_hash": "e4f9b872c019a746538dc9182375837264859a8b7c6d5e4f3a2b1c0d9e8f7a6",
-        "timestamp": os.getenv("APP_ENV", "Production")
+        "purpose": (matched_scan or {}).get("purpose") or "expense_reimbursement",
+        "risk_score": (matched_scan or {}).get("risk_after", 0),
+        "risk_level": "SAFE" if ((matched_scan or {}).get("risk_after", 0) < 40) else "HIGH",
+        "exposure_reduction": (matched_scan or {}).get("protection_percentage", 86.5),
+        "receipt_hash": (matched_scan or {}).get("protection_receipt_hash") or "e4f9b872c019a746538dc9182375837264859a8b7c6d5e4f3a2b1c0d9e8f7a6",
+        "timestamp": os.getenv("APP_ENV", "Production"),
+        "recent_scans": recent_scans,
+        "stats": stats_summary,
     }
     try:
-        return templates.TemplateResponse("report.html", context)
+        return templates.TemplateResponse(request, "report.html", context)
     except Exception:
         html_content = f"""<!DOCTYPE html>
 <html lang="en">

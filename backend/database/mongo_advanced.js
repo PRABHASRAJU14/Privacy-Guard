@@ -7,6 +7,8 @@
  * 3. Indexing for Query Performance (Single, Compound, and Unique Indexes, IXSCAN vs COLLSCAN)
  */
 
+const { MONGOOSE_SCHEMA_DEFINITIONS, buildUserLookupPipeline } = require("./mongo_schemas");
+
 class AdvancedMongoAuditStore {
     constructor() {
         // Mock Collections
@@ -163,6 +165,50 @@ class AdvancedMongoAuditStore {
                 referenced: "userId -> Users collection (1-to-many, independent user lifecycle, avoids data duplication)"
             }
         };
+    }
+
+    /**
+     * Executes MongoDB-style $lookup aggregation pipeline joining `users` collection via `userId` reference
+     * while returning inline embedded `detectedEntities` and `receipt` subdocuments.
+     */
+    getScanWithLookup(scanId) {
+        const pipeline = buildUserLookupPipeline(scanId);
+        const scan = this.scansCollection.find(s => s._id === scanId);
+        if (!scan) return { pipeline, result: null };
+
+        const userDoc = this.usersCollection.get(scan.userId) || null;
+        return {
+            pipeline,
+            schemaDefinitions: MONGOOSE_SCHEMA_DEFINITIONS,
+            result: {
+                ...scan,
+                populatedUser: userDoc
+            }
+        };
+    }
+
+    /**
+     * Inserts a new scan demonstrating BOTH embedded subdocuments (`detectedEntities`, `receipt`)
+     * and a referenced `userId` foreign ObjectId pointer.
+     */
+    createScanWithRelationships({ id, userId, purpose, riskScore, detectedEntities = [], receipt }) {
+        if (!this.usersCollection.has(userId)) {
+            throw new Error(`Referenced user '${userId}' does not exist in users collection.`);
+        }
+        const doc = {
+            _id: id || `scan-${Date.now()}`,
+            userId, // Referenced relationship
+            purpose,
+            riskScore,
+            riskLevel: riskScore >= 70 ? "HIGH" : (riskScore >= 40 ? "MEDIUM" : "LOW"),
+            exposureReduction: 80.0,
+            scanHash: `hash-${Date.now()}`,
+            detectedEntities, // Embedded 1-to-few subdocuments
+            receipt: receipt || { sha256: `sha256-${Date.now()}`, verified: true }, // Embedded 1-to-1 subdocument
+            createdAt: new Date()
+        };
+        this.scansCollection.push(doc);
+        return doc;
     }
 
     // ========================================================================

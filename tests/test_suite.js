@@ -412,6 +412,21 @@ async function runTestSuite() {
         const doc = mongo.getScanWithPopulatedUser("scan-901");
         assert.ok(doc.detectedEntities.length > 0, "Entities must be embedded directly inside document");
         assert.strictEqual(doc.populatedUser.username, "prabhas_raju", "User must be resolved via reference");
+
+        const lookup = mongo.getScanWithLookup("scan-901");
+        assert.strictEqual(lookup.pipeline[1].$lookup.from, "users");
+        assert.strictEqual(lookup.result.populatedUser.username, "prabhas_raju");
+        assert.ok(lookup.schemaDefinitions.ScanAudit.userId.ref === "User");
+
+        const created = mongo.createScanWithRelationships({
+            id: "scan-rel-test",
+            userId: "usr-102",
+            purpose: "bank_verification",
+            riskScore: 70,
+            detectedEntities: [{ type: "bank_account", category: "financial", risk: 30, decision: "KEEP" }]
+        });
+        assert.strictEqual(created.userId, "usr-102");
+        assert.strictEqual(created.detectedEntities.length, 1);
     });
 
     it("27. Indexing for query performance (Mongo) — Verifies IXSCAN index plan vs COLLSCAN collection scan", () => {
@@ -516,6 +531,14 @@ async function runTestSuite() {
         assert.ok(html.includes("<!DOCTYPE html>"));
         assert.ok(html.includes("PrivacyGuard Compliance Report"));
         assert.ok(html.includes("1ab0f13bfff89c5543090cd89dd5e2cd15bced22842f74d822320a2d5b723d7b"));
+        assert.ok(html.includes("window.__INITIAL_SSR_STATE__"));
+
+        const dashHtml = systemIntegration.ServerSideRenderer.renderDashboardSSR(
+            [{ id: "scan-001", risk_level: "HIGH", risk_score: 85, detected_count: 3 }],
+            { total_scans: 1, leaks_averted: 1 }
+        );
+        assert.ok(dashHtml.includes("Server-Side Rendered Dashboard"));
+        assert.ok(dashHtml.includes("/ssr/report/scan-001"));
     });
 
     it("38. WebSocket / real-time communication — Broadcasts live personal data leak alerts to connected clients", () => {
@@ -664,17 +687,38 @@ async function runTestSuite() {
         const res200 = await dispatchRequest("GET", "/api/v1/admin/audit-export", null, { authorization: `Bearer ${adminJwt}` });
         assert.strictEqual(res200.status, 200);
 
-        // 201 Created + Location, 204 No Content, 404 Not Found
-        const createRes = await dispatchRequest("POST", "/api/v1/scans", { text: "PAN ABCDE1234F" });
+        // 201 Created + Location, 409 Conflict, 400 Empty PUT, 403 Guest DELETE, 204 No Content, 404 Not Found
+        const createRes = await dispatchRequest("POST", "/api/v1/scans", { id: "scan-http-test", text: "PAN ABCDE1234F" });
         assert.strictEqual(createRes.status, 201);
         assert.ok(createRes.headers.location.startsWith("/api/v1/scans/"));
         const createdId = JSON.parse(createRes.body).data.id;
+
+        const dup409 = await dispatchRequest("POST", "/api/v1/scans", { id: "scan-http-test", text: "PAN ABCDE1234F" });
+        assert.strictEqual(dup409.status, 409);
+
+        const put400 = await dispatchRequest("PUT", `/api/v1/scans/${createdId}`, {});
+        assert.strictEqual(put400.status, 400);
+
+        const del403 = await dispatchRequest("DELETE", `/api/v1/scans/${createdId}`, null, { "x-user-role": "guest" });
+        assert.strictEqual(del403.status, 403);
 
         const delRes = await dispatchRequest("DELETE", `/api/v1/scans/${createdId}`);
         assert.strictEqual(delRes.status, 204);
 
         const get404 = await dispatchRequest("GET", `/api/v1/scans/${createdId}`);
         assert.strictEqual(get404.status, 404);
+
+        // MongoDB 422 validation + relationships + SSR dashboard
+        const mongo422 = await dispatchRequest("POST", "/api/v1/mongo/audits", {});
+        assert.strictEqual(mongo422.status, 422);
+
+        const relRes = await dispatchRequest("GET", "/api/v1/mongo/relationships?scan_id=scan-901");
+        assert.strictEqual(relRes.status, 200);
+        assert.strictEqual(JSON.parse(relRes.body).populated_reference.populatedUser.username, "prabhas_raju");
+
+        const ssrDash = await dispatchRequest("GET", "/ssr/dashboard");
+        assert.strictEqual(ssrDash.status, 200);
+        assert.ok(ssrDash.body.includes("window.__INITIAL_SSR_STATE__"));
 
         // Prompt engineering live endpoint
         const copilotRes = await dispatchRequest("POST", "/api/ai/copilot", {

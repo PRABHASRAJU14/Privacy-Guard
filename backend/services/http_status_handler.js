@@ -70,6 +70,26 @@ function sendMethodNotAllowed(res, method, pathname, allowedMethods) {
     );
 }
 
+function attachResponseStatusHelpers(res) {
+    if (typeof res.status !== "function") {
+        res.status = function (code) {
+            res.statusCode = code;
+            return {
+                json: (payload, extraHeaders = {}) => sendJson(res, code, payload, extraHeaders),
+                send: (body = "") => {
+                    if (code === 204) {
+                        sendNoContent(res);
+                        return;
+                    }
+                    res.writeHead(code, { "Content-Type": "text/plain; charset=utf-8" });
+                    res.end(body);
+                },
+            };
+        };
+    }
+    return res;
+}
+
 module.exports = {
     RFC9110_STATUS_CODES,
     sendJson,
@@ -77,4 +97,5 @@ module.exports = {
     sendNoContent,
     sendError,
     sendMethodNotAllowed,
+    attachResponseStatusHelpers,
 };

@@ -99,8 +99,8 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
                 record_audit_event,
             )
 
-            if scan_id:
-                update_scan_protection(
+            if scan_id is not None:
+                updated = update_scan_protection(
                     scan_id=scan_id,
                     purpose=purpose,
                     risk_after=risk_after,
@@ -109,6 +109,11 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
                     output_file_type="text",
                     protection_receipt_hash=receipt_hash,
                 )
+                if not updated:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail=f"Scan record '{scan_id}' not found.",
+                    )
             else:
                 final_scan_id = create_scan_record(
                     input_type="text",

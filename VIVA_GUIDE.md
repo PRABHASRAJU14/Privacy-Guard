@@ -159,29 +159,34 @@
 ## HTTP status codes used correctly
 ### HTTP status codes used correctly (0.2 pts • Backend & System Design)
 - **Where in repository:**
-  - `server.js` (`/api/v1/status-codes/200`, `201`, `204`, `400`, `401`, `403`, `404`, `422`, `500`)
-  - `backend/main.py`
-  - `backend/api/scans_restful.py`
-  - `tests/test_suite.js` (Test 16b)
+  - `server.js` & `backend/services/http_status_handler.js`
+  - `backend/main.py`, `backend/api/scans_restful.py`, `backend/api/auth.py`, `backend/api/history.py`
+  - `tests/test_suite.js` (Tests 16b & 43), `tests/test_backend_unit.py`
 - **Comprehensive Status Code Implementation Matrix:**
   | Status Code | Reason Phrase | Exact Usage in PrivacyGuard |
   |---|---|---|
-  | `200 OK` | Successful Read / Update | `GET /api/v1/scans`, `GET /api/health`, `PUT /api/v1/scans/:id` |
-  | `201 Created` | Successful Resource Creation | `POST /api/v1/scans` (includes `Location` header) and `POST /api/upload` |
-  | `204 No Content` | Success with Empty Body | `DELETE /api/v1/scans/:id` and `OPTIONS` pre-flight requests |
-  | `400 Bad Request` | Syntactically Malformed | Malformed JSON body or invalid file extension |
-  | `401 Unauthorized` | Missing / Invalid Credentials | Missing or expired JWT token in `Authorization: Bearer <token>` |
-  | `403 Forbidden` | Authenticated but Unauthorized | Regular user attempting admin endpoints (`/api/admin/rules`) |
-  | `404 Not Found` | Resource Does Not Exist | Scan ID or document ID not found in store (`/api/v1/scans/unknown-999`) |
-  | `422 Unprocessable Entity` | Semantic Validation Failure | Syntactically valid JSON missing required field `text` or empty string |
+  | `200 OK` | Successful Read / Update | `GET /api/v1/scans`, `GET /api/health`, `PUT /api/v1/scans/:id`, `POST /api/auth/login` |
+  | `201 Created` | Successful Resource Creation | `POST /api/v1/scans`, `POST /api/auth/signup`, `POST /api/auth/register`, `POST /api/upload`, `POST /api/billing/checkout` (all include `Location` header) |
+  | `204 No Content` | Success with Empty Body | `DELETE /api/v1/scans/:id`, `DELETE /api/history/{scan_id}`, and `OPTIONS` pre-flight requests |
+  | `400 Bad Request` | Syntactically Malformed | Malformed JSON payload, path traversal filenames, empty uploads, or invalid Stripe webhook signature |
+  | `401 Unauthorized` | Missing / Invalid Credentials | Missing or expired JWT token (`WWW-Authenticate: Bearer`) on `/api/v1/admin/audit-export`, `/api/auth/signin`, `/api/auth/login` |
+  | `403 Forbidden` | Authenticated but Unauthorized | Guest/non-admin role attempting privileged endpoints (`/api/auth/admin-only`, `/api/v1/admin/audit-export`, `DELETE /api/v1/scans/:id`) |
+  | `404 Not Found` | Resource Does Not Exist | Unknown API path or missing scan/audit ID (`/api/v1/scans/unknown-999`, `/api/history/999999`) |
+  | `405 Method Not Allowed` | Unsupported HTTP Verb | Wrong HTTP method on known route (includes `Allow` header) |
+  | `409 Conflict` | Resource State Conflict | Duplicate scan ID or duplicate username during registration |
+  | `413 Content Too Large` | Payload Exceeds Limit | Uploaded file exceeds 10 MB limit |
+  | `415 Unsupported Media Type` | Unsupported Format | Unsupported file extension (only `.png`, `.jpg`, `.jpeg`, `.pdf`, `.txt` permitted) |
+  | `422 Unprocessable Content` | Semantic Validation Failure | Valid JSON failing schema/domain validation (blank `text`/`purpose`/`prompt`, invalid field types) |
+  | `429 Too Many Requests` | Rate Limit Exceeded | Sliding-window limiter exceeded (includes `Retry-After` header) |
   | `500 Internal Server Error` | Unexpected Server Crash | Catch-all error middleware preventing stack trace leakage |
-- **Examiner Question:** *"What is the difference between 400, 422, and 404 in your backend, and when do you use each?"*
+- **Examiner Question:** *"What is the difference between 400, 415, 422, and 404 in your backend, and when do you use each?"*
 - **Your Viva Spoken Answer:**
   > *"In PrivacyGuard:
-  > - `400 Bad Request` is returned when the request syntax is broken, such as invalid JSON or unsupported file extensions.
-  > - `422 Unprocessable Entity` is returned when the JSON syntax is valid, but the payload fails semantic validation rules (for example, missing the required `text` field or providing an empty string).
-  > - `404 Not Found` is returned when the client requests a valid endpoint format but references a resource ID that does not exist in our store (e.g. `/api/v1/scans/scan-999`).
-  > On resource deletion, we return `204 No Content` with an empty body to confirm success without wasting network bandwidth."*
+  > - `400 Bad Request` is returned when the request syntax is broken, such as malformed JSON, empty file payloads, or path-traversal filenames.
+  > - `415 Unsupported Media Type` is returned when an upload uses an unsupported file extension or media type.
+  > - `422 Unprocessable Content` is returned when the JSON syntax is valid, but the payload fails semantic validation rules (for example, missing or blank `text`, `purpose`, or `prompt`).
+  > - `404 Not Found` is returned when the client requests an unknown API route or a resource ID that does not exist in our store (e.g. `/api/v1/scans/scan-999`).
+  > On resource creation we return `201 Created` with a `Location` header, on deletion `204 No Content` with an empty body, and on unsupported verbs `405 Method Not Allowed` with an `Allow` header."*
 
 ---
 

@@ -805,6 +805,14 @@ async function runTestSuite() {
             { "stripe-signature": "t=1700000000,v1=demo" }
         );
         assert.strictEqual(webhook200.status, 200);
+
+        const oauth405 = await dispatchRequest("POST", "/api/auth/oauth/google", {});
+        assert.strictEqual(oauth405.status, 405);
+        assert.strictEqual(oauth405.headers.allow, "GET");
+
+        const ssr405 = await dispatchRequest("POST", "/ssr/dashboard", {});
+        assert.strictEqual(ssr405.status, 405);
+        assert.strictEqual(ssr405.headers.allow, "GET");
     });
 
     console.log("\n========================================================");

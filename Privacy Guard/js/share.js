@@ -665,6 +665,9 @@ async function fetchBackendProtection() {
                     applyProtectionStats(data);
                     showToast("✓ Image protected with pixel redaction");
                 }
+            } else {
+                const errBody = await resp.json().catch(() => ({}));
+                showToast(`⚠️ Image protection failed (HTTP ${resp.status}): ${errBody.detail || errBody.error || "Request rejected"}`);
             }
         } else if (fileType === "pdf" && fileId) {
             const formData = new FormData();
@@ -685,6 +688,9 @@ async function fetchBackendProtection() {
                     applyProtectionStats(data);
                     showToast("✓ PDF protected — underlying text eradicated");
                 }
+            } else {
+                const errBody = await resp.json().catch(() => ({}));
+                showToast(`⚠️ PDF protection failed (HTTP ${resp.status}): ${errBody.detail || errBody.error || "Request rejected"}`);
             }
         } else {
             const resp = await fetch("http://127.0.0.1:8000/api/protect/text", {
@@ -706,6 +712,9 @@ async function fetchBackendProtection() {
                     applyProtectionStats(data);
                     showToast("✓ Text protected according to purpose policy");
                 }
+            } else {
+                const errBody = await resp.json().catch(() => ({}));
+                showToast(`⚠️ Protection failed (HTTP ${resp.status}): ${errBody.detail || errBody.error || "Validation error"}`);
             }
         }
     } catch (err) {

@@ -12,7 +12,7 @@ Implements pure RESTful principles for /api/v1/scans:
   * 422 Unprocessable Entity: Schema validation failure
 """
 from typing import Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import time
 from fastapi import APIRouter, HTTPException, status, Response, Header
 from pydantic import BaseModel, Field
@@ -89,7 +89,7 @@ async def create_scan(payload: ScanCreatePayload, response: Response):
         "detected_count": len(detected),
         "protected_count": 0,
         "status": "CREATED",
-        "created_at": datetime.utcnow().isoformat()
+        "created_at": datetime.now(timezone.utc).isoformat()
     }
     _scans_db[scan_id] = record
 
@@ -115,7 +115,10 @@ async def admin_export_scans(
             detail="Unauthorized — Missing Bearer token.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    if (x_user_role or "user").lower() not in {"admin", "compliance_officer"}:
+    resolved_role = x_user_role
+    if not resolved_role and authorization.startswith("Bearer pg-token-"):
+        resolved_role = authorization.rsplit("-", 1)[-1]
+    if (resolved_role or "user").lower() not in {"admin", "compliance_officer"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden — Admin or compliance_officer role required.",
@@ -153,7 +156,7 @@ async def update_scan(scan_id: str, payload: ScanUpdatePayload):
             detail="Update payload must include at least one modifiable field."
         )
     record.update(update_data)
-    record["updated_at"] = datetime.utcnow().isoformat()
+    record["updated_at"] = datetime.now(timezone.utc).isoformat()
     return {
         "status": 200,
         "message": "Resource updated successfully",

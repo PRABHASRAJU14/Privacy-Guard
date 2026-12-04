@@ -200,9 +200,20 @@ window.handleProtectShareClick = function(event) {
         }
 
 
-        showToast(
-            "🛡️ Sensitive information protected before sharing."
-        );
+        if (window.PrivacyGuardEventLoop) {
+            window.PrivacyGuardEventLoop.runPrioritizedProtectionCycle({
+                commitAuditMicrotask: () => {
+                    protectBtn.dataset.auditCommitted = "true";
+                },
+                notifyMacrotask: () => {
+                    showToast("🛡️ Sensitive information protected before sharing.");
+                }
+            });
+        } else {
+            showToast(
+                "🛡️ Sensitive information protected before sharing."
+            );
+        }
 
     } else {
 

@@ -160,14 +160,63 @@
         }
         @media (max-width: 768px) {
             .grid-2 { grid-template-columns: 1fr; }
+            .nav-bar { flex-direction: column; align-items: flex-start; gap: 12px; }
+            .nav-links { flex-wrap: wrap; }
+        }
+        .pg-spinner {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: pgSpin 0.7s linear infinite;
+            vertical-align: middle;
+            margin-right: 6px;
+        }
+        @keyframes pgSpin { to { transform: rotate(360deg); } }
+        .pg-error-banner {
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.45);
+            color: #fecaca;
+            padding: 12px 16px;
+            border-radius: 10px;
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 0.9rem;
+        }
+        .pg-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(2, 6, 23, 0.78);
+            backdrop-filter: blur(6px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+            padding: 16px;
+        }
+        .pg-modal-dialog {
+            background: var(--surface-dark);
+            border: 1px solid var(--border-dark);
+            border-radius: 16px;
+            max-width: 460px;
+            width: 100%;
+            padding: 24px;
+            box-shadow: 0 24px 50px rgba(0, 0, 0, 0.55);
         }
     </style>
 </head>
 <body>
     <div id="root"></div>
 
-    <!-- Real-Time WebSocket Client (System & Integration) -->
-    <script src="../js/websocket_client.js"></script>
+    <!-- Real-Time WebSocket Client, Event Loop Scheduler & SPA Client-Side Router -->
+    <script src="/js/websocket_client.js"></script>
+    <script src="/js/event_loop_scheduler.js"></script>
+    <script src="/js/spa_router.js"></script>
 
     <!-- React App Script with Babel JSX Compilation -->
     <script type="text/babel">
@@ -239,11 +288,11 @@
         // ====================================================================
         function NavigationBar({ currentRoute, onNavigate }) {
             const routes = [
-                { id: '#/scan', label: '1. Scan & Detect', icon: '🔍' },
-                { id: '#/purpose', label: '2. Purpose Minimization', icon: '🎯' },
-                { id: '#/protect', label: '3. Redaction Engine', icon: '🛡️' },
-                { id: '#/analytics', label: '4. System Metrics', icon: '📊' },
-                { id: '#/loggers', label: '5. Domain Loggers & Matters', icon: '📋' }
+                { id: '/scan', label: '1. Scan & Detect', icon: '🔍' },
+                { id: '/purpose', label: '2. Purpose Minimization', icon: '🎯' },
+                { id: '/protect', label: '3. Redaction Engine', icon: '🛡️' },
+                { id: '/analytics', label: '4. System Metrics', icon: '📊' },
+                { id: '/loggers', label: '5. Domain Loggers & Matters', icon: '📋' }
             ];
 
             return (
@@ -272,11 +321,71 @@
         }
 
         // ====================================================================
+        // COMPONENT COMPOSITION: 4. Confirmation Modal (Controlled via useState)
+        // ====================================================================
+        function ConfirmModal({ isOpen, entityCount, purpose, isLoading, onConfirm, onCancel }) {
+            if (!isOpen) return null;
+            return (
+                <div className="pg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pgConfirmModalTitle">
+                    <div className="pg-modal-dialog">
+                        <h3 id="pgConfirmModalTitle" style={{ marginTop: 0, marginBottom: '10px' }}>
+                            Confirm Purpose-Aware Redaction
+                        </h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.92rem', lineHeight: 1.5 }}>
+                            Apply deterministic redaction across <strong>{entityCount}</strong> detected entities for sharing purpose{' '}
+                            <code>{purpose}</code>? Protected fields will be replaced and signed with a SHA-256 receipt.
+                        </p>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+                            <button type="button" className="nav-btn" onClick={onCancel} disabled={isLoading}>
+                                Cancel
+                            </button>
+                            <button type="button" className="btn-primary" onClick={onConfirm} disabled={isLoading}>
+                                {isLoading ? <><span className="pg-spinner"></span>Applying Redaction...</> : 'Confirm & Redact'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // ====================================================================
+        // COMPONENT COMPOSITION: 5. Error Banner with Retry Action
+        // ====================================================================
+        function ErrorBanner({ message, onRetry, onDismiss }) {
+            if (!message) return null;
+            return (
+                <div className="pg-error-banner" role="alert">
+                    <span>⚠️ {message}</span>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                        {onRetry && (
+                            <button type="button" className="nav-btn" onClick={onRetry} style={{ padding: '4px 10px', fontSize: '0.82rem' }}>
+                                Retry
+                            </button>
+                        )}
+                        {onDismiss && (
+                            <button type="button" className="nav-btn" onClick={onDismiss} style={{ padding: '4px 10px', fontSize: '0.82rem' }}>
+                                Dismiss
+                            </button>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // ====================================================================
         // MAIN APPLICATION (State Management with useState & Side Effects with useEffect)
         // ====================================================================
+        function resolveInitialRoute() {
+            if (window.PrivacyGuardRouter) {
+                return window.PrivacyGuardRouter.normalizeRoute(window.location.pathname, window.location.hash);
+            }
+            const h = window.location.hash;
+            return h && h.startsWith('#/') ? h.slice(1) : '/scan';
+        }
+
         function App() {
-            // STATE MANAGEMENT: useState
-            const [currentRoute, setCurrentRoute] = useState(window.location.hash || '#/scan');
+            // STATE MANAGEMENT: useState (including parent-owned modal, loading, and error states)
+            const [currentRoute, setCurrentRoute] = useState(resolveInitialRoute);
             const [text, setText] = useState('Attached is my Aadhaar card 2345 6789 0123, PAN ABCDE1234F, and bank account 9876543210 for expense claim ₹15,400.');
             const [detected, setDetected] = useState([]);
             const [risk, setRisk] = useState({ score: 0, level: 'LOW' });
@@ -284,66 +393,88 @@
             const [decisions, setDecisions] = useState({});
             const [protectedResult, setProtectedResult] = useState(null);
             const [isScanning, setIsScanning] = useState(false);
+            const [isProtecting, setIsProtecting] = useState(false);
+            const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
+            const [errorMessage, setErrorMessage] = useState(null);
             const [stats, setStats] = useState({ total_scans: 124, leaks_averted: 58, average_exposure_reduction: 76.5 });
+            const [statsLoading, setStatsLoading] = useState(true);
+            const [statsError, setStatsError] = useState(null);
 
-            // SIDE EFFECTS: useEffect 1 — Client-Side Hash Routing & Listener Cleanup
+            // SIDE EFFECTS: useEffect 1 — Client-Side History API (pushState/popstate) + Hash Routing Cleanup
             useEffect(() => {
-                const handleHashChange = () => {
-                    const hash = window.location.hash || '#/scan';
-                    setCurrentRoute(hash);
+                if (window.PrivacyGuardRouter) {
+                    return window.PrivacyGuardRouter.subscribeToNavigation((route) => {
+                        setCurrentRoute(route);
+                    });
+                }
+                const handleNav = () => setCurrentRoute(resolveInitialRoute());
+                window.addEventListener('popstate', handleNav);
+                window.addEventListener('hashchange', handleNav);
+                return () => {
+                    window.removeEventListener('popstate', handleNav);
+                    window.removeEventListener('hashchange', handleNav);
                 };
-                window.addEventListener('hashchange', handleHashChange);
-                return () => window.removeEventListener('hashchange', handleHashChange);
             }, []);
 
             // SIDE EFFECTS: useEffect 2 — Dynamic Title Update
             useEffect(() => {
-                document.title = `PrivacyGuard | ${currentRoute.replace('#/', '').toUpperCase()}`;
+                document.title = `PrivacyGuard | ${currentRoute.replace('/', '').toUpperCase()}`;
             }, [currentRoute]);
 
-            // SIDE EFFECTS: useEffect 3 — Async API Data Fetching on Mount
-            useEffect(() => {
-                let isMounted = true;
-                async function fetchBackendStats() {
-                    try {
-                        const res = await fetch('/api/stats');
-                        if (res.ok) {
-                            const data = await res.json();
-                            if (isMounted && data.stats) {
-                                setStats(data.stats);
-                            }
-                        }
-                    } catch (err) {
-                        console.warn("Using offline stats fallback:", err);
+            // SIDE EFFECTS: useEffect 3 — Async API Data Fetching on Mount with Loading & Error States
+            const fetchBackendStats = async () => {
+                setStatsLoading(true);
+                setStatsError(null);
+                try {
+                    const res = await fetch('/api/stats');
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    if (data && data.stats) {
+                        setStats(data.stats);
                     }
+                } catch (err) {
+                    setStatsError(`Unable to fetch live metrics (${err.message}).`);
+                } finally {
+                    setStatsLoading(false);
                 }
-                fetchBackendStats();
-                return () => { isMounted = false; };
-            }, []);
-
-            // Navigation handler (Client-side routing)
-            const navigate = (hash) => {
-                window.location.hash = hash;
-                setCurrentRoute(hash);
             };
 
-            // SCAN HANDLER (Async / Await with Fetch)
+            useEffect(() => {
+                fetchBackendStats();
+            }, []);
+
+            // Navigation handler (HTML5 History API pushState + state update)
+            const navigate = (route) => {
+                const normalized = route.startsWith('#') ? route.slice(1) : route;
+                if (window.PrivacyGuardRouter) {
+                    window.PrivacyGuardRouter.navigateTo(normalized, setCurrentRoute);
+                } else {
+                    window.history.pushState({ route: normalized }, '', `/app${normalized}`);
+                    setCurrentRoute(normalized);
+                }
+            };
+
+            // SCAN HANDLER (Async / Await with Fetch, Loading & Error UI States)
             const handleScan = async () => {
                 setIsScanning(true);
+                setErrorMessage(null);
                 try {
                     const res = await fetch('/api/scan/text', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text })
                     });
+                    if (!res.ok) throw new Error(`Scan API returned HTTP ${res.status}`);
                     const data = await res.json();
                     if (data.success) {
                         setDetected(data.detected || []);
                         setRisk(data.risk || { score: 0, level: 'LOW' });
-                        navigate('#/purpose');
+                        navigate('/purpose');
+                    } else {
+                        throw new Error(data.message || 'Scan failed');
                     }
                 } catch (err) {
-                    alert("Scan error: " + err.message);
+                    setErrorMessage(`Scan failed: ${err.message}`);
                 } finally {
                     setIsScanning(false);
                 }
@@ -352,12 +483,14 @@
             // PURPOSE & MINIMIZATION HANDLER
             const handleAnalyzePurpose = async (selectedPurpose) => {
                 setPurpose(selectedPurpose);
+                setErrorMessage(null);
                 try {
                     const res = await fetch('/api/analyze/purpose', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ purpose: selectedPurpose, detected })
                     });
+                    if (!res.ok) throw new Error(`Purpose API returned HTTP ${res.status}`);
                     const data = await res.json();
                     if (data.success) {
                         const newDecisions = {};
@@ -367,34 +500,56 @@
                         setDecisions(newDecisions);
                     }
                 } catch (err) {
-                    console.error("Purpose error:", err);
+                    setErrorMessage(`Purpose evaluation failed: ${err.message}`);
                 }
             };
 
-            // REDACTION HANDLER
+            // REDACTION HANDLER (Microtask commit before Macrotask navigation)
             const handleProtect = async () => {
+                setIsProtecting(true);
+                setErrorMessage(null);
                 try {
                     const res = await fetch('/api/protect/text', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ text, detected, decisions, purpose })
                     });
+                    if (!res.ok) throw new Error(`Protection API returned HTTP ${res.status}`);
                     const data = await res.json();
                     if (data.success) {
-                        setProtectedResult(data);
+                        // Event Loop ordering: commit state in microtask before macrotask route transition
+                        queueMicrotask(() => {
+                            setProtectedResult(data);
+                            setIsConfirmModalOpen(false);
+                        });
+                        setTimeout(() => {
+                            navigate('/protect');
+                        }, 0);
                     }
                 } catch (err) {
-                    alert("Protection failed: " + err.message);
+                    setErrorMessage(`Protection failed: ${err.message}`);
+                } finally {
+                    setIsProtecting(false);
                 }
             };
+
+            const normalizedRoute = currentRoute.startsWith('#') ? currentRoute.slice(1) : currentRoute;
+            const knownRoutes = ['/scan', '/purpose', '/protect', '/analytics', '/loggers'];
 
             return (
                 <div className="app-container">
                     {/* Navigation Bar */}
-                    <NavigationBar currentRoute={currentRoute} onNavigate={navigate} />
+                    <NavigationBar currentRoute={normalizedRoute} onNavigate={navigate} />
+
+                    {/* Global Error Banner with Retry */}
+                    <ErrorBanner
+                        message={errorMessage}
+                        onRetry={normalizedRoute === '/scan' ? handleScan : (normalizedRoute === '/purpose' ? handleProtect : null)}
+                        onDismiss={() => setErrorMessage(null)}
+                    />
 
                     {/* ROUTE 1: SCAN & DETECT VIEW */}
-                    {currentRoute === '#/scan' && (
+                    {normalizedRoute === '/scan' && (
                         <Card>
                             <CardHeader 
                                 title="Deterministic PII Scanner" 
@@ -410,6 +565,7 @@
                                     value={text}
                                     onChange={(e) => setText(e.target.value)}
                                     placeholder="Paste text containing personal or sensitive information..."
+                                    disabled={isScanning}
                                 />
                             </CardBody>
                             <CardFooter>
@@ -417,14 +573,14 @@
                                     {text.length} characters • 100% Client/Local Processing
                                 </span>
                                 <button className="btn-primary" onClick={handleScan} disabled={isScanning}>
-                                    {isScanning ? 'Scanning...' : 'Detect PII Entities →'}
+                                    {isScanning ? <><span className="pg-spinner"></span>Scanning...</> : 'Detect PII Entities →'}
                                 </button>
                             </CardFooter>
                         </Card>
                     )}
 
                     {/* ROUTE 2: PURPOSE MINIMIZATION VIEW */}
-                    {currentRoute === '#/purpose' && (
+                    {normalizedRoute === '/purpose' && (
                         <Card>
                             <CardHeader 
                                 title="Purpose-Aware Data Minimization" 
@@ -453,7 +609,7 @@
                                     ))}
                                 </div>
 
-                                <h4 style={{ margin: '16px 0 8px 0' }}>Detected Entities & Retention Decisions:</h4>
+                                <h4 style={{ margin: '16px 0 8px 0' }}>Detected Entities &amp; Retention Decisions:</h4>
                                 <div>
                                     {detected.length === 0 ? (
                                         <div style={{ color: 'var(--text-muted)' }}>No PII detected yet. Go back to Scan step.</div>
@@ -488,8 +644,8 @@
                                 </div>
                             </CardBody>
                             <CardFooter>
-                                <button className="nav-btn" onClick={() => navigate('#/scan')}>← Back to Scan</button>
-                                <button className="btn-primary" onClick={() => { handleProtect(); navigate('#/protect'); }}>
+                                <button className="nav-btn" onClick={() => navigate('/scan')}>← Back to Scan</button>
+                                <button className="btn-primary" onClick={() => setIsConfirmModalOpen(true)}>
                                     Generate Redacted Document →
                                 </button>
                             </CardFooter>
@@ -497,7 +653,7 @@
                     )}
 
                     {/* ROUTE 3: REDACTION WORKSPACE */}
-                    {currentRoute === '#/protect' && (
+                    {normalizedRoute === '/protect' && (
                         <div className="grid-2">
                             <Card>
                                 <CardHeader title="Original Input" badge="Side Effects: useEffect" />
@@ -522,12 +678,11 @@
                                     )}
                                 </CardBody>
                                 <CardFooter>
-                                    <button className="nav-btn" onClick={() => navigate('#/purpose')}>← Modify Purpose</button>
+                                    <button className="nav-btn" onClick={() => navigate('/purpose')}>← Modify Purpose</button>
                                     <button 
                                         className="btn-primary" 
                                         onClick={() => {
                                             navigator.clipboard.writeText(protectedResult?.protected_text || '');
-                                            alert("Copied redacted text to clipboard!");
                                         }}
                                     >
                                         Copy Safe Output 📋
@@ -538,10 +693,16 @@
                     )}
 
                     {/* ROUTE 4: SYSTEM METRICS & VIVA PROOF */}
-                    {currentRoute === '#/analytics' && (
+                    {normalizedRoute === '/analytics' && (
                         <Card>
                             <CardHeader title="Live System Analytics" badge="Async Fetching from API" />
                             <CardBody>
+                                {statsLoading && (
+                                    <div style={{ marginBottom: '12px', color: 'var(--text-muted)' }}>
+                                        <span className="pg-spinner"></span>Loading live metrics...
+                                    </div>
+                                )}
+                                <ErrorBanner message={statsError} onRetry={fetchBackendStats} />
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '16px', textAlign: 'center' }}>
                                     <div style={{ background: '#090d16', padding: '20px', borderRadius: '10px' }}>
                                         <div style={{ fontSize: '2rem', fontWeight: 800, color: '#818cf8' }}>{stats.total_scans}</div>
@@ -561,13 +722,38 @@
                                 <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                                     Demonstrates useEffect data loading, component composition, and responsive styling.
                                 </span>
-                                <button className="nav-btn" onClick={() => navigate('#/scan')}>Start New Scan</button>
+                                <button className="nav-btn" onClick={() => navigate('/scan')}>Start New Scan</button>
                             </CardFooter>
                         </Card>
                     )}
 
                     {/* ROUTE 5: DOMAIN LOGGERS & MATTERS */}
-                    {currentRoute === '#/loggers' && <LoggersView navigate={navigate} />}
+                    {normalizedRoute === '/loggers' && <LoggersView navigate={navigate} />}
+
+                    {/* ROUTE 6: 404 FALLBACK ROUTE */}
+                    {!knownRoutes.includes(normalizedRoute) && (
+                        <Card>
+                            <CardHeader title="404 — Route Not Found" badge="Client-Side Fallback" />
+                            <CardBody>
+                                <p style={{ color: 'var(--text-muted)' }}>
+                                    The route <code>{normalizedRoute}</code> does not match any PrivacyGuard view.
+                                </p>
+                            </CardBody>
+                            <CardFooter>
+                                <button className="btn-primary" onClick={() => navigate('/scan')}>Return to Scanner</button>
+                            </CardFooter>
+                        </Card>
+                    )}
+
+                    {/* PARENT-CONTROLLED CONFIRMATION MODAL */}
+                    <ConfirmModal
+                        isOpen={isConfirmModalOpen}
+                        entityCount={detected.length}
+                        purpose={purpose}
+                        isLoading={isProtecting}
+                        onConfirm={handleProtect}
+                        onCancel={() => setIsConfirmModalOpen(false)}
+                    />
                 </div>
             );
         }
@@ -579,6 +765,7 @@
             const [category, setCategory] = useState('all');
             const [logs, setLogs] = useState([]);
             const [loading, setLoading] = useState(true);
+            const [error, setError] = useState(null);
 
             const categories = [
                 { id: 'all', label: 'All Matters', icon: '🌐' },
@@ -591,15 +778,15 @@
             ];
 
             const fetchLogs = async () => {
+                setError(null);
                 try {
                     const url = category === 'all' ? '/api/v1/logs?limit=50' : `/api/v1/logs?category=${category}&limit=50`;
                     const res = await fetch(url);
-                    if (res.ok) {
-                        const data = await res.json();
-                        setLogs(data.data || []);
-                    }
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    const data = await res.json();
+                    setLogs(data.data || []);
                 } catch (e) {
-                    console.warn("Log fetch failed:", e);
+                    setError(`Log fetch failed: ${e.message}`);
                 } finally {
                     setLoading(false);
                 }
@@ -615,6 +802,7 @@
                 <Card>
                     <CardHeader title="Universal Domain Loggers" badge="Every Logger Tracks Specific Matters" />
                     <CardBody>
+                        <ErrorBanner message={error} onRetry={fetchLogs} />
                         <div style={{ display: 'flex', gap: '8px', marginBottom: '16px', overflowX: 'auto', paddingBottom: '4px' }}>
                             {categories.map(c => (
                                 <button
@@ -659,7 +847,7 @@
                             <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                                 Dedicated files: <code>logs/auth.log</code>, <code>logs/security.log</code>, <code>logs/ai_agent.log</code>, <code>logs/database.log</code>, <code>logs/http.log</code>, <code>logs/system.log</code>
                             </span>
-                            <button className="nav-btn" onClick={() => navigate('#/scan')}>← Back to Scanner</button>
+                            <button className="nav-btn" onClick={() => navigate('/scan')}>← Back to Scanner</button>
                         </div>
                     </CardFooter>
                 </Card>

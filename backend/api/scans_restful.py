@@ -14,7 +14,7 @@ Implements pure RESTful principles for /api/v1/scans:
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 import time
-from fastapi import APIRouter, HTTPException, status, Response, Request
+from fastapi import APIRouter, HTTPException, status, Response, Request, Header
 from pydantic import BaseModel, Field
 
 from backend.services.pii_detector import detect_pii
@@ -95,6 +95,26 @@ async def create_scan(payload: ScanCreatePayload, response: Response):
         "message": "Scan resource created successfully",
         "data": record
     }
+
+
+@router.get("/admin/export", status_code=status.HTTP_200_OK, summary="RBAC protected audit export (200, 401, 403)")
+async def admin_export_scans(
+    authorization: Optional[str] = Header(default=None),
+    x_user_role: Optional[str] = Header(default=None),
+):
+    """Demonstrates strict HTTP 401 Unauthorized and 403 Forbidden on a real endpoint."""
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unauthorized — Missing Bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if (x_user_role or "user").lower() not in {"admin", "compliance_officer"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden — Admin or compliance_officer role required.",
+        )
+    return {"status": 200, "count": len(_scans_db), "data": list(_scans_db.values())}
 
 
 @router.get("/{scan_id}", status_code=status.HTTP_200_OK, summary="Retrieve a scan (200 OK or 404 Not Found)")

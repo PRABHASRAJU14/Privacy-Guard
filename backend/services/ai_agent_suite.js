@@ -106,16 +106,99 @@ PROMPT INJECTION DEFENSES:
             label: sanitizePromptInput(e.label || "").safeText
         }));
 
-        return {
-            systemPrompt: this.systemPersona,
-            fewShotExamples: this.fewShotExamples,
-            userPrompt: `Sharing Purpose: ${sanitizePromptInput(purpose).safeText}
+        const userPrompt = `Sharing Purpose: ${sanitizePromptInput(purpose).safeText}
 
 <untrusted_entities>
 ${JSON.stringify(sanitizedEntities, null, 2)}
 </untrusted_entities>
 
-Generate the structured JSON decision following the AIPurposeEvaluation schema:`
+Generate the structured JSON decision following the AIPurposeEvaluation schema:`;
+
+        return {
+            systemPrompt: this.systemPersona,
+            fewShotExamples: this.fewShotExamples,
+            userPrompt,
+            messages: this.buildMessagesArray(purpose, sanitizedEntities)
+        };
+    }
+
+    buildMessagesArray(purpose, sanitizedEntities = []) {
+        const messages = [
+            { role: "system", content: this.systemPersona }
+        ];
+        for (const ex of this.fewShotExamples) {
+            messages.push({
+                role: "user",
+                content: `Sharing Purpose: ${ex.purpose}\n\n<untrusted_entities>\n${JSON.stringify(ex.input)}\n</untrusted_entities>\n\nGenerate the structured JSON decision following the AIPurposeEvaluation schema:`
+            });
+            messages.push({
+                role: "assistant",
+                content: JSON.stringify(ex.output)
+            });
+        }
+        messages.push({
+            role: "user",
+            content: `Sharing Purpose: ${sanitizePromptInput(purpose).safeText}\n\n<untrusted_entities>\n${JSON.stringify(sanitizedEntities, null, 2)}\n</untrusted_entities>\n\nGenerate the structured JSON decision following the AIPurposeEvaluation schema:`
+        });
+        return messages;
+    }
+
+    async evaluateWithLLM(purpose, detectedEntities = []) {
+        const promptData = this.buildPrompt(purpose, detectedEntities);
+        const openaiKey = process.env.OPENAI_API_KEY;
+        const geminiKey = process.env.GEMINI_API_KEY;
+
+        if (openaiKey && typeof fetch === "function") {
+            try {
+                const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${openaiKey}`
+                    },
+                    body: JSON.stringify({
+                        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+                        temperature: 0,
+                        response_format: { type: "json_object" },
+                        messages: promptData.messages
+                    })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const parsed = JSON.parse(data.choices[0].message.content);
+                    return { ...parsed, engine: "openai", prompt_messages_count: promptData.messages.length };
+                }
+            } catch (err) {
+                // Fallback to deterministic policy evaluation
+            }
+        }
+
+        if (geminiKey && typeof fetch === "function") {
+            try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${geminiKey}`;
+                const resp = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: promptData.systemPrompt }] },
+                        contents: [{ role: "user", parts: [{ text: promptData.userPrompt }] }],
+                        generationConfig: { temperature: 0.0, responseMimeType: "application/json" }
+                    })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const parsed = JSON.parse(data.candidates[0].content.parts[0].text);
+                    return { ...parsed, engine: "gemini", prompt_messages_count: promptData.messages.length };
+                }
+            } catch (err) {
+                // Fallback to deterministic policy evaluation
+            }
+        }
+
+        return {
+            ...this.evaluateStructuredOutput(purpose, detectedEntities),
+            engine: "local_prompt_fallback",
+            prompt_messages_count: promptData.messages.length
         };
     }
 

@@ -26,8 +26,42 @@
         { id: "system", label: "System & Cache", icon: "⚙️", matterTag: "system.log" }
     ];
 
+    function injectResponsiveStyles() {
+        if (document.getElementById("pgLoggersResponsiveStyles")) return;
+        const style = document.createElement("style");
+        style.id = "pgLoggersResponsiveStyles";
+        style.textContent = `
+            .pg-logger-panel {
+                position: relative;
+                width: 950px;
+                max-width: 100%;
+                height: 680px;
+                max-height: 90vh;
+                background: #0b0f19;
+                border: 1px solid rgba(99, 102, 241, 0.3);
+                border-radius: 18px;
+                box-shadow: 0 24px 60px rgba(0,0,0,0.8), 0 0 30px rgba(79, 70, 229, 0.15);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+                color: #f8fafc;
+            }
+            @media (max-width: 768px) {
+                .pg-logger-panel { height: 92vh; max-height: 95vh; border-radius: 12px; }
+                .pg-log-header-sub, .pg-log-footer-paths { display: none !important; }
+                .pg-log-summary-bar { flex-direction: column; align-items: flex-start !important; gap: 6px; }
+            }
+            @media (max-width: 480px) {
+                .pg-log-timestamp, .pg-log-meta-detail { display: none !important; }
+                .pg-log-tabs-row { flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
     function initLoggerConsole() {
         if (document.getElementById("pgLoggersModal")) return;
+        injectResponsiveStyles();
 
         modalOverlay = document.createElement("div");
         modalOverlay.id = "pgLoggersModal";
@@ -50,7 +84,7 @@
         `;
 
         modalOverlay.innerHTML = `
-            <div style="position: relative; width: 950px; max-width: 100%; height: 680px; max-height: 90vh; background: #0b0f19; border: 1px solid rgba(99, 102, 241, 0.3); border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,0.8), 0 0 30px rgba(79, 70, 229, 0.15); display: flex; flex-direction: column; overflow: hidden; color: #f8fafc;">
+            <div class="pg-logger-panel">
                 
                 <!-- Header -->
                 <div style="padding: 18px 24px; background: rgba(15, 23, 42, 0.9); border-bottom: 1px solid rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: space-between;">
@@ -64,7 +98,7 @@
                                     LIVE ENGINE
                                 </span>
                             </div>
-                            <div style="font-size: 12px; color: #94a3b8; margin-top: 2px;">
+                            <div class="pg-log-header-sub" style="font-size: 12px; color: #94a3b8; margin-top: 2px;">
                                 Every logger has its own domain and matters — writing to dedicated log channels
                             </div>
                         </div>
@@ -75,7 +109,7 @@
                 </div>
 
                 <!-- Domain Filter Tabs -->
-                <div style="padding: 10px 24px; background: rgba(15, 23, 42, 0.6); border-bottom: 1px solid rgba(255, 255, 255, 0.06); display: flex; gap: 8px; overflow-x: auto;" id="pgLoggerTabs">
+                <div class="pg-log-tabs-row" style="padding: 10px 24px; background: rgba(15, 23, 42, 0.6); border-bottom: 1px solid rgba(255, 255, 255, 0.06); display: flex; gap: 8px; overflow-x: auto;" id="pgLoggerTabs">
                     ${CATEGORIES.map(c => `
                         <button type="button" class="pg-log-tab ${c.id === 'all' ? 'active' : ''}" data-cat="${c.id}" style="padding: 6px 12px; border-radius: 8px; border: 1px solid ${c.id === 'all' ? '#6366f1' : 'rgba(255,255,255,0.1)'}; background: ${c.id === 'all' ? 'rgba(99, 102, 241, 0.2)' : 'rgba(255,255,255,0.03)'}; color: ${c.id === 'all' ? '#fff' : '#94a3b8'}; font-size: 12px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap; transition: all 0.2s;">
                             <span>${c.icon}</span>
@@ -85,7 +119,7 @@
                 </div>
 
                 <!-- Logger Matter Summary Bar -->
-                <div style="padding: 8px 24px; background: rgba(30, 41, 59, 0.4); border-bottom: 1px solid rgba(255, 255, 255, 0.05); display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #94a3b8;">
+                <div class="pg-log-summary-bar" style="padding: 8px 24px; background: rgba(30, 41, 59, 0.4); border-bottom: 1px solid rgba(255, 255, 255, 0.05); display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #94a3b8;">
                     <div id="pgLoggerMatterDescription">
                         Showing all domain matters: Auth, Security, AI Agent, Database, HTTP, and System
                     </div>
@@ -106,7 +140,7 @@
 
                 <!-- Terminal Footer -->
                 <div style="padding: 10px 24px; background: rgba(15, 23, 42, 0.9); border-top: 1px solid rgba(255, 255, 255, 0.08); display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #64748b;">
-                    <div style="display: flex; gap: 16px;">
+                    <div class="pg-log-footer-paths" style="display: flex; gap: 16px;">
                         <span>📁 Storage: <code style="color: #818cf8;">logs/*.log</code></span>
                         <span>🔒 Anti-Tamper: <code style="color: #10b981;">Masked Secrets</code></span>
                         <span>⚡ Format: <code style="color: #cbd5e1;">ISO-8601 + Matter Tags</code></span>
@@ -203,13 +237,13 @@
                 return `
                     <div style="padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,0.03); display: flex; flex-direction: column; gap: 2px;">
                         <div style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;">
-                            <span style="color: #475569; font-size: 11px;">${time}</span>
+                            <span class="pg-log-timestamp" style="color: #475569; font-size: 11px;">${time}</span>
                             <span style="color: #818cf8; font-weight: 700;">[${entry.label}]</span>
                             <span style="color: ${levelColor}; font-weight: 600; font-size: 11px;">[${levelBadge}]</span>
                             <span style="color: #fb923c; font-weight: 600;">[${entry.matter}]</span>
                             <span style="color: #e2e8f0;">${escapeHtml(entry.message)}</span>
                         </div>
-                        ${metaStr ? `<div style="color: #64748b; font-size: 11px; padding-left: 24px; word-break: break-all;">↳ ${escapeHtml(metaStr)}</div>` : ''}
+                        ${metaStr ? `<div class="pg-log-meta-detail" style="color: #64748b; font-size: 11px; padding-left: 24px; word-break: break-all;">↳ ${escapeHtml(metaStr)}</div>` : ''}
                     </div>
                 `;
             }).join("");

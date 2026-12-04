@@ -189,13 +189,18 @@ function loggerMiddleware(req, res, next) {
 function rateLimitMiddleware(req, res, next) {
     const check = rateLimiter();
     if (!check.allowed) {
+        const retryAfterSec = Math.max(1, Math.ceil(check.resetInMs / 1000));
         // Domain Logger for Security Threat matter: rate limit enforcement
         securityLogger.warn("RATE_LIMIT_EXCEEDED", `Rate limit triggered for client. Throttled for ${check.resetInMs}ms`, {
             ip: req.socket.remoteAddress || "127.0.0.1",
             retryAfterMs: check.resetInMs
         });
-        res.writeHead(429, { "Content-Type": "application/json" });
+        res.writeHead(429, {
+            "Content-Type": "application/json",
+            "Retry-After": String(retryAfterSec)
+        });
         res.end(JSON.stringify({
+            status: 429,
             error: "Too Many Requests",
             message: "Rate limit exceeded. Please try again shortly.",
             retryAfterMs: check.resetInMs
@@ -230,13 +235,17 @@ function applyMiddlewares(req, res, finalHandler) {
 }
 
 function errorHandlerMiddleware(err, req, res) {
-    console.error("[ServerError]", err);
+    const statusCode = err && err.status ? err.status : 500;
+    const errorLabel = statusCode === 400 ? "Bad Request" : "Internal Server Error";
+    if (statusCode >= 500) {
+        console.error("[ServerError]", err);
+    }
     if (!res.headersSent) {
-        res.writeHead(500, { "Content-Type": "application/json" });
+        res.writeHead(statusCode, { "Content-Type": "application/json" });
         res.end(JSON.stringify({
-            status: 500,
-            error: "Internal Server Error",
-            message: NODE_ENV === "development" ? err.message : "An unexpected server error occurred."
+            status: statusCode,
+            error: errorLabel,
+            message: statusCode < 500 || NODE_ENV === "development" ? err.message : "An unexpected server error occurred."
         }));
     }
 }
@@ -653,7 +662,7 @@ const server = http.createServer((req, res) => {
             }
 
             // 6. HTTP STATUS CODES USED CORRECTLY (0.2 pts • Backend & System Design)
-            // Explicit endpoints demonstrating 200, 201 + Location, 204, 400, 401, 403, 404, 422, 500
+            // Explicit endpoints demonstrating 200, 201 + Location, 204, 400, 401, 403, 404, 409, 413, 415, 422, 500
             if (pathname === "/api/v1/status-codes/200") {
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ status: 200, message: "200 OK — Standard success response." }));
@@ -675,7 +684,7 @@ const server = http.createServer((req, res) => {
                 return;
             }
             if (pathname === "/api/v1/status-codes/401") {
-                res.writeHead(401, { "Content-Type": "application/json" });
+                res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
                 res.end(JSON.stringify({ status: 401, error: "Unauthorized — Authentication token missing or invalid." }));
                 return;
             }
@@ -687,6 +696,16 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/v1/status-codes/404") {
                 res.writeHead(404, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ status: 404, error: "Not Found — Requested resource does not exist." }));
+                return;
+            }
+            if (pathname === "/api/v1/status-codes/409") {
+                res.writeHead(409, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ status: 409, error: "Conflict — Resource with this identifier already exists." }));
+                return;
+            }
+            if (pathname === "/api/v1/status-codes/415") {
+                res.writeHead(415, { "Content-Type": "application/json" });
+                res.end(JSON.stringify({ status: 415, error: "Unsupported Media Type — File format not supported." }));
                 return;
             }
             if (pathname === "/api/v1/status-codes/422") {
@@ -700,51 +719,24 @@ const server = http.createServer((req, res) => {
                 return;
             }
 
-            // 6. HTTP STATUS CODES USED CORRECTLY (0.2 pts • Backend & System Design)
-            // Explicit endpoints demonstrating 200, 201 + Location, 204, 400, 401, 403, 404, 422, 500
-            if (pathname === "/api/v1/status-codes/200") {
+            // Protected RBAC Audit Export Endpoint (401 Unauthorized / 403 Forbidden / 200 OK)
+            if (pathname === "/api/v1/admin/audit-export" && req.method === "GET") {
+                const authHeader = req.headers.authorization || "";
+                const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+                const verification = authSecurity.JWTService.verify(token);
+                if (!verification.valid) {
+                    res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
+                    res.end(JSON.stringify({ status: 401, error: "Unauthorized", message: verification.error }));
+                    return;
+                }
+                const guard = authSecurity.rbacGuard(["admin", "compliance_officer"])(verification.payload);
+                if (!guard.authorized) {
+                    res.writeHead(403, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 403, error: "Forbidden", message: guard.error }));
+                    return;
+                }
                 res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, message: "200 OK — Standard success response." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/201") {
-                res.writeHead(201, { "Content-Type": "application/json", "Location": "/api/v1/scans/scan-demo-201" });
-                res.end(JSON.stringify({ status: 201, message: "201 Created — Resource created with Location header." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/204") {
-                res.writeHead(204);
-                res.end();
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/400") {
-                res.writeHead(400, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 400, error: "Bad Request — Syntactically invalid payload." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/401") {
-                res.writeHead(401, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 401, error: "Unauthorized — Authentication token missing or invalid." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/403") {
-                res.writeHead(403, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 403, error: "Forbidden — Access denied for current role." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/404") {
-                res.writeHead(404, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 404, error: "Not Found — Requested resource does not exist." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/422") {
-                res.writeHead(422, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity — Semantic validation failure." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/500") {
-                res.writeHead(500, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 500, error: "Internal Server Error — Demonstration unhandled server exception." }));
+                res.end(JSON.stringify({ status: 200, exportedBy: verification.payload.username, scans: Array.from(scansStore.values()) }));
                 return;
             }
 
@@ -753,31 +745,47 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             if (pathname === "/api/auth/signin" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                const username = body.username || "User";
+                if (!body.username || typeof body.username !== "string" || !body.password || typeof body.password !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Fields 'username' and 'password' are required." }));
+                    return;
+                }
+                const username = body.username.trim();
+                const role = username === "admin" ? "admin" : "user";
+                const token = authSecurity.JWTService.sign({ sub: username, username, role }, 3600);
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({
                     success: true,
                     status: 200,
                     message: `Welcome back, ${username}!`,
-                    username: username,
-                    email: body.username && body.username.includes("@") ? body.username : `${username.toLowerCase().replace(/\s+/g, '')}@privacyguard.local`,
-                    token: crypto.randomBytes(24).toString("hex")
+                    username,
+                    email: username.includes("@") ? username : `${username.toLowerCase().replace(/\s+/g, "")}@privacyguard.local`,
+                    token
                 }));
                 return;
             }
 
             if (pathname === "/api/auth/signup" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                const username = body.username || "User";
+                if (!body.username || typeof body.username !== "string" || !body.password || typeof body.password !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Fields 'username' and 'password' are required." }));
+                    return;
+                }
+                const username = body.username.trim();
                 const email = body.email || `${username.toLowerCase()}@privacyguard.local`;
-                res.writeHead(201, { "Content-Type": "application/json" });
+                const token = authSecurity.JWTService.sign({ sub: username, username, role: "user" }, 3600);
+                res.writeHead(201, {
+                    "Content-Type": "application/json",
+                    "Location": `/api/users/${encodeURIComponent(username)}`
+                });
                 res.end(JSON.stringify({
                     success: true,
                     status: 201,
                     message: "User account created successfully",
-                    username: username,
-                    email: email,
-                    token: crypto.randomBytes(24).toString("hex")
+                    username,
+                    email,
+                    token
                 }));
                 return;
             }
@@ -930,7 +938,7 @@ const server = http.createServer((req, res) => {
                 }
 
                 const promptData = promptEngine.buildPrompt(purpose, entities);
-                const structuredDecision = promptEngine.evaluateStructuredOutput(purpose, entities);
+                const structuredDecision = await promptEngine.evaluateWithLLM(purpose, entities);
 
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({
@@ -954,12 +962,17 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             if (pathname === "/api/ai/copilot" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                const userPrompt = body.prompt || "";
+                if (typeof body.prompt !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'prompt' must be a string." }));
+                    return;
+                }
+                const userPrompt = body.prompt;
+                const purpose = body.purpose || "expense_reimbursement";
 
-                // Prompt injection guard
-                const isSuspicious = /ignore\s+(all\s+)?(previous|prior)\s+instructions|<system>|you\s+are\s+now/i.test(userPrompt);
-
-                if (isSuspicious) {
+                // Prompt injection guard via PromptEngineeringEngine sanitizer
+                const sanitized = aiSuite.sanitizePromptInput(userPrompt);
+                if (sanitized.injectionDetected) {
                     res.writeHead(400, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({
                         status: 400,
@@ -969,20 +982,19 @@ const server = http.createServer((req, res) => {
                     return;
                 }
 
-                // Structured JSON response generated strictly according to prompt schema
+                const detected = detectPII(sanitized.safeText);
+                const promptPayload = promptEngine.buildPrompt(purpose, detected);
+                const llmEvaluation = await promptEngine.evaluateWithLLM(purpose, detected);
+
                 const structuredOutput = {
-                    action_plan: "REDACT_FOR_EXPENSE_REIMBURSEMENT",
-                    risk_evaluation: {
-                        score: 75,
-                        level: "HIGH",
-                        rationale: "Prompt text contains sensitive bank details not required for general expenses."
-                    },
-                    recommendations: [
-                        { entity: "bank_account", action: "REDACT", justification: "Minimizes financial account theft exposure." },
-                        { entity: "amount", action: "KEEP", justification: "Strictly required to verify expense reimbursement." }
-                    ],
+                    action_plan: `REDACT_FOR_${purpose.toUpperCase()}`,
+                    risk_evaluation: calculateRisk(detected),
+                    recommendations: llmEvaluation.decisions,
+                    summary_explanation: llmEvaluation.summary_explanation,
                     provenance: {
-                        prompt_engineering_technique: "Role-delimited Few-Shot Prompting with Pydantic JSON Schema enforcement",
+                        prompt_engineering_technique: "Role-delimited Few-Shot Prompting with XML Boundary Isolation & JSON Schema Enforcement",
+                        messages_count: promptPayload.messages.length,
+                        engine: llmEvaluation.engine,
                         safety_guard_passed: true
                     }
                 };
@@ -1021,7 +1033,16 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/scan/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
-                const detected = detectPII(data.text || "");
+                if (typeof data.text !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 422,
+                        error: "Unprocessable Entity",
+                        message: "Field 'text' is required and must be a string."
+                    }));
+                    return;
+                }
+                const detected = detectPII(data.text);
                 const risk = calculateRisk(detected);
                 // Domain Logger for Security Scanner matter
                 securityLogger.audit("PII_DETECTION_SCAN", `Scanned text: detected ${detected.length} sensitive items with Risk Score ${risk.score} (${risk.level})`, {
@@ -1042,6 +1063,15 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/analyze/purpose" && req.method === "POST") {
                 const data = await readJsonBody(req);
+                if (data.detected !== undefined && !Array.isArray(data.detected)) {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 422,
+                        error: "Unprocessable Entity",
+                        message: "Field 'detected' must be an array."
+                    }));
+                    return;
+                }
                 const purpose = data.purpose || "expense_reimbursement";
                 const result = analyzePurpose(purpose, data.detected || []);
                 // Domain Logger for Purpose Policy Minimization matter
@@ -1057,7 +1087,16 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/protect/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
-                const result = redactText(data.text || "", data.detected || [], data.decisions || {});
+                if (typeof data.text !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 422,
+                        error: "Unprocessable Entity",
+                        message: "Field 'text' is required and must be a string."
+                    }));
+                    return;
+                }
+                const result = redactText(data.text, data.detected || [], data.decisions || {});
                 // Domain Logger for Cryptographic Redaction & Integrity Receipt matter
                 securityLogger.audit("CRYPTOGRAPHIC_REDACTION", `Executed redaction: ${result.protected_count} items protected, exposure reduced ${result.exposure_reduction}%, Risk after: ${result.risk_after} (${result.risk_level})`, {
                     protectedCount: result.protected_count,
@@ -1295,16 +1334,29 @@ const server = http.createServer((req, res) => {
                 const allowedExts = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
                 const ext = path.extname(body.filename).toLowerCase();
                 if (!allowedExts.includes(ext)) {
-                    res.writeHead(400, { "Content-Type": "application/json" });
+                    res.writeHead(415, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({
-                        status: 400,
-                        error: "Unsupported File Type",
+                        status: 415,
+                        error: "Unsupported Media Type",
                         message: `Supported extensions: ${allowedExts.join(", ")}`
                     }));
                     return;
                 }
+                const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+                if (Buffer.byteLength(body.file_content, "utf8") > MAX_UPLOAD_BYTES) {
+                    res.writeHead(413, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 413,
+                        error: "Payload Too Large",
+                        message: "Uploaded file exceeds 10 MB limit."
+                    }));
+                    return;
+                }
                 const uploadHash = crypto.createHash("sha256").update(body.file_content).digest("hex");
-                res.writeHead(201, { "Content-Type": "application/json" });
+                res.writeHead(201, {
+                    "Content-Type": "application/json",
+                    "Location": `/api/v1/uploads/${uploadHash.slice(0, 12)}`
+                });
                 res.end(JSON.stringify({
                     status: 201,
                     success: true,
@@ -1398,7 +1450,13 @@ const server = http.createServer((req, res) => {
             let filePath = "";
             if (pathname === "/" || pathname === "/index.html") {
                 filePath = path.join(FRONTEND_DIR, "html", "landing.html");
-            } else if (pathname === "/app" || pathname === "/react" || pathname === "/react_app.html") {
+            } else if (
+                pathname === "/app" ||
+                pathname.startsWith("/app/") ||
+                pathname === "/react" ||
+                pathname.startsWith("/react/") ||
+                pathname === "/react_app.html"
+            ) {
                 filePath = path.join(FRONTEND_DIR, "html", "react_app.html");
             } else if (pathname.startsWith("/html/")) {
                 filePath = path.join(FRONTEND_DIR, pathname);

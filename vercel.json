@@ -9,7 +9,7 @@
   ],
   "routes": [
     {
-      "src": "/app",
+      "src": "/app(.*)",
       "dest": "/Privacy Guard/html/react_app.html"
     },
     {

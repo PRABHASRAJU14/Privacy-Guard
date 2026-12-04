@@ -34,3 +34,7 @@ class TextProtectResponse(BaseModel):
     risk_after: Optional[int] = None
     exposure_reduction: Optional[float] = None
     protection_receipt: Optional[ProtectionReceipt] = None
+    ai_policy_summary: Optional[str] = Field(
+        None,
+        description="Purpose-aware data minimization summary generated via prompt-engineered AI Copilot",
+    )

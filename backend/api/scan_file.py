@@ -3,7 +3,7 @@ import os
 import uuid
 import io
 import logging
-from typing import Optional, Tuple, Dict, Any
+from typing import Tuple
 from fastapi import APIRouter, UploadFile, File, HTTPException, status
 from PIL import Image
 

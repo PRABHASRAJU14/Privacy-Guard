@@ -39,6 +39,8 @@ async def evaluate_purpose_ai(payload: AIEvaluationRequest) -> AIPurposeEvaluati
             len(engineered_prompt),
         )
         return await evaluate_purpose_with_llm(payload.purpose, payload.detected)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("AI evaluation failure: %s", exc)
         raise HTTPException(

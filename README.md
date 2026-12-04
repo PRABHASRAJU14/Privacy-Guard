@@ -80,7 +80,7 @@ PrivacyGuard features comprehensive test suites across both Node.js and Python t
 ```powershell
 npm test
 ```
-*Output: 48 PASSED, 0 FAILED (100% SUCCESS)*
+*Output: 50 PASSED, 0 FAILED (100% SUCCESS)*
 
 ### Run the Python Backend Unit & Integration Tests:
 ```powershell

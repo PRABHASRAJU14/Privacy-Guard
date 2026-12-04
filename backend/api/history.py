@@ -29,12 +29,31 @@ async def get_scan_history(
     try:
         records = get_history(limit=limit)
         return HistoryResponse(success=True, history=records)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Failed to retrieve scan history: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve scan history.",
         )
+
+
+@router.get(
+    "/history/{scan_id}",
+    status_code=status.HTTP_200_OK,
+    summary="Retrieve a single scan history record by ID (200 OK or 404 Not Found)",
+)
+async def get_scan_history_by_id(scan_id: int):
+    """Returns a single scan metadata record or HTTP 404 Not Found."""
+    records = get_history(limit=100)
+    matched = next((r for r in records if int(r.get("id", -1)) == scan_id), None)
+    if not matched:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan history record '{scan_id}' not found.",
+        )
+    return {"success": True, "status": 200, "data": matched}
 
 
 @router.get(

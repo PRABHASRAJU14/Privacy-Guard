@@ -38,6 +38,8 @@ async def analyze_purpose_endpoint(payload: PurposeAnalyzeRequest) -> PurposeAna
 
         return response
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Error analyzing purpose: %s", type(exc).__name__)
         raise HTTPException(

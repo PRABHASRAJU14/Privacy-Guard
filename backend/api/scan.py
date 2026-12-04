@@ -72,6 +72,8 @@ async def scan_text(payload: TextScanRequest) -> TextScanResponse:
             scan_id=scan_id,
         )
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Scan processing encountered an error: %s", type(exc).__name__)
         raise HTTPException(

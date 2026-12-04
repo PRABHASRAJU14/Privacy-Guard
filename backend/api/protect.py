@@ -1,7 +1,6 @@
 """API router for text protection and redaction."""
 import hashlib
 import logging
-from typing import Optional
 from fastapi import APIRouter, HTTPException, status
 from backend.schemas.protection import TextProtectRequest, TextProtectResponse, ProtectionReceipt
 from backend.services.text_redactor import redact_text
@@ -161,6 +160,8 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
             ai_policy_summary=ai_policy_summary,
         )
 
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.error("Error executing text protection: %s", type(exc).__name__)
         raise HTTPException(

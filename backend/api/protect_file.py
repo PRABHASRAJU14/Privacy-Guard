@@ -133,6 +133,12 @@ async def protect_image(
     cached_path = None
 
     if file:
+        ext = os.path.splitext(file.filename or "")[1].lower()
+        if ext and ext not in {".png", ".jpg", ".jpeg"}:
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"Unsupported image media type '{ext}'. Allowed: .png, .jpg, .jpeg",
+            )
         image_bytes = await file.read()
         orig_name = file.filename or "document.png"
     elif file_id:
@@ -170,15 +176,15 @@ async def protect_image(
     if decisions:
         try:
             decisions_dict = json.loads(decisions)
-        except Exception:
-            pass
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'decisions': {exc.msg}")
 
     detected_list: List[Dict[str, Any]] = []
     if detected:
         try:
             detected_list = json.loads(detected)
-        except Exception:
-            pass
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'detected': {exc.msg}")
 
     # If detected list was not supplied, run OCR + detector on the image
     if not detected_list:
@@ -303,6 +309,12 @@ async def protect_pdf(
     cached_path = None
 
     if file:
+        ext = os.path.splitext(file.filename or "")[1].lower()
+        if ext and ext != ".pdf":
+            raise HTTPException(
+                status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                detail=f"Unsupported document media type '{ext}'. Allowed: .pdf",
+            )
         pdf_bytes = await file.read()
         orig_name = file.filename or "document.pdf"
     elif file_id:
@@ -334,15 +346,15 @@ async def protect_pdf(
     if decisions:
         try:
             decisions_dict = json.loads(decisions)
-        except Exception:
-            pass
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'decisions': {exc.msg}")
 
     detected_list: List[Dict[str, Any]] = []
     if detected:
         try:
             detected_list = json.loads(detected)
-        except Exception:
-            pass
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'detected': {exc.msg}")
 
     # If detected entities not provided, extract on the fly
     if not detected_list:

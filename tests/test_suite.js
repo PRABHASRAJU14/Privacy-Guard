@@ -732,6 +732,16 @@ async function runTestSuite() {
         assert.strictEqual(billing201.status, 201);
         assert.ok(billing201.headers.location.startsWith("/api/billing/sessions/"));
 
+        const method405 = await dispatchRequest("GET", "/api/scan/text");
+        assert.strictEqual(method405.status, 405);
+        assert.strictEqual(method405.headers.allow, "POST");
+
+        const status201WrongMethod = await dispatchRequest("GET", "/api/v1/status-codes/201");
+        assert.strictEqual(status201WrongMethod.status, 405);
+
+        const status201Post = await dispatchRequest("POST", "/api/v1/status-codes/201");
+        assert.strictEqual(status201Post.status, 201);
+
         const relRes = await dispatchRequest("GET", "/api/v1/mongo/relationships?scan_id=scan-901");
         assert.strictEqual(relRes.status, 200);
         assert.strictEqual(JSON.parse(relRes.body).populated_reference.populatedUser.username, "prabhas_raju");

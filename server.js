@@ -658,6 +658,11 @@ const server = http.createServer((req, res) => {
                     res.end(JSON.stringify({ status: 400, error: "Bad Request", message: "Update payload cannot be empty." }));
                     return;
                 }
+                if (body.risk_score !== undefined && (typeof body.risk_score !== "number" || body.risk_score < 0 || body.risk_score > 100)) {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "risk_score must be a number between 0 and 100." }));
+                    return;
+                }
                 const existing = scansStore.get(id);
                 const updated = { ...existing, ...body, id: existing.id, updated_at: new Date().toISOString() };
                 scansStore.set(id, updated);
@@ -687,18 +692,33 @@ const server = http.createServer((req, res) => {
             }
 
             // 6. HTTP STATUS CODES USED CORRECTLY (0.2 pts • Backend & System Design)
-            // Explicit endpoints demonstrating 200, 201 + Location, 204, 400, 401, 403, 404, 409, 413, 415, 422, 500
+            // Explicit endpoints demonstrating RFC 9110 method + status code semantics
             if (pathname === "/api/v1/status-codes/200") {
+                if (req.method !== "GET" && req.method !== "POST") {
+                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET, POST" });
+                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed" }));
+                    return;
+                }
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ status: 200, message: "200 OK — Standard success response." }));
                 return;
             }
             if (pathname === "/api/v1/status-codes/201") {
+                if (req.method !== "POST") {
+                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "POST" });
+                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "201 Created requires POST." }));
+                    return;
+                }
                 res.writeHead(201, { "Content-Type": "application/json", "Location": "/api/v1/scans/scan-demo-201" });
                 res.end(JSON.stringify({ status: 201, message: "201 Created — Resource created with Location header." }));
                 return;
             }
             if (pathname === "/api/v1/status-codes/204") {
+                if (req.method !== "DELETE") {
+                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "DELETE" });
+                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "204 No Content demo requires DELETE." }));
+                    return;
+                }
                 res.writeHead(204);
                 res.end();
                 return;
@@ -734,6 +754,11 @@ const server = http.createServer((req, res) => {
                 return;
             }
             if (pathname === "/api/v1/status-codes/422") {
+                if (req.method !== "POST") {
+                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "POST" });
+                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "422 demo requires POST." }));
+                    return;
+                }
                 res.writeHead(422, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity — Semantic validation failure." }));
                 return;
@@ -849,12 +874,34 @@ const server = http.createServer((req, res) => {
                     }));
                     return;
                 }
-                const result = mongoAuditStore.create(body);
-                res.writeHead(201, {
-                    "Content-Type": "application/json",
-                    "Location": `/api/v1/mongo/audits/${result.insertedId}`
-                });
-                res.end(JSON.stringify({ status: 201, data: result }));
+                try {
+                    const result = mongoAuditStore.create(body);
+                    res.writeHead(201, {
+                        "Content-Type": "application/json",
+                        "Location": `/api/v1/mongo/audits/${result.insertedId}`
+                    });
+                    res.end(JSON.stringify({ status: 201, data: result }));
+                } catch (validationErr) {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({
+                        status: 422,
+                        error: "Unprocessable Entity",
+                        message: validationErr.message
+                    }));
+                }
+                return;
+            }
+
+            if (pathname.startsWith("/api/v1/mongo/audits/") && req.method === "DELETE") {
+                const auditId = pathname.replace("/api/v1/mongo/audits/", "");
+                const del = mongoAuditStore.deleteOne(auditId);
+                if (del.deletedCount === 0) {
+                    res.writeHead(404, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 404, error: "Not Found", message: `Audit '${auditId}' not found.` }));
+                    return;
+                }
+                res.writeHead(204);
+                res.end();
                 return;
             }
 
@@ -1537,6 +1584,34 @@ const server = http.createServer((req, res) => {
                 req.on("close", () => {
                     unregisterSseClient(res);
                 });
+                return;
+            }
+
+            // ----------------------------------------------------------------
+            // L. 405 METHOD NOT ALLOWED FOR KNOWN API ROUTES WITH WRONG VERB
+            // ----------------------------------------------------------------
+            const ALLOWED_METHODS_BY_ROUTE = {
+                "/api/health": "GET",
+                "/api/stats": "GET",
+                "/api/scan/text": "POST",
+                "/api/analyze/purpose": "POST",
+                "/api/protect/text": "POST",
+                "/api/upload": "POST",
+                "/api/v1/scans": "GET, POST, OPTIONS",
+                "/api/v1/admin/audit-export": "GET",
+                "/api/auth/signin": "POST",
+                "/api/auth/signup": "POST"
+            };
+            if (ALLOWED_METHODS_BY_ROUTE[pathname]) {
+                res.writeHead(405, {
+                    "Content-Type": "application/json",
+                    "Allow": ALLOWED_METHODS_BY_ROUTE[pathname]
+                });
+                res.end(JSON.stringify({
+                    status: 405,
+                    error: "Method Not Allowed",
+                    message: `Method ${req.method} is not allowed on ${pathname}. Allowed: ${ALLOWED_METHODS_BY_ROUTE[pathname]}`
+                }));
                 return;
             }
 

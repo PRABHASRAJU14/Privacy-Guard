@@ -43,14 +43,12 @@ async def status_200_ok():
     return {"status": 200, "status_code": 200, "message": "200 OK — Standard success response."}
 
 
-@router.get("/201", status_code=status.HTTP_201_CREATED)
 @router.post("/201", status_code=status.HTTP_201_CREATED)
 async def status_201_created(response: Response):
     response.headers["Location"] = "/api/v1/scans/scan-demo-201"
     return {"status": 201, "status_code": 201, "message": "201 Created — Resource created with Location header."}
 
 
-@router.get("/204", status_code=status.HTTP_204_NO_CONTENT)
 @router.delete("/204", status_code=status.HTTP_204_NO_CONTENT)
 async def status_204_no_content():
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -64,7 +62,11 @@ async def status_400_bad_request():
 
 @router.get("/401", status_code=status.HTTP_401_UNAUTHORIZED)
 async def status_401_unauthorized():
-    raise HTTPException(status_code=401, detail="Unauthorized — Authentication token missing or invalid.")
+    raise HTTPException(
+        status_code=401,
+        detail="Unauthorized — Authentication token missing or invalid.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @router.get("/403", status_code=status.HTTP_403_FORBIDDEN)
@@ -77,7 +79,6 @@ async def status_404_not_found():
     raise HTTPException(status_code=404, detail="Not Found — Requested resource does not exist.")
 
 
-@router.get("/422", status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422))
 @router.post("/422", status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422))
 async def status_422_unprocessable():
     raise HTTPException(status_code=422, detail="Unprocessable Entity — Semantic validation failure.")

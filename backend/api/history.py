@@ -1,8 +1,13 @@
 """API endpoints for scan history and privacy metrics."""
 import logging
-from fastapi import APIRouter, Query, HTTPException, status
+from fastapi import APIRouter, Query, HTTPException, Response, status
 from backend.schemas.history import HistoryResponse, StatsResponse, PrivacyStats
-from backend.database.models import get_history, get_privacy_stats
+from backend.database.models import (
+    get_history,
+    get_privacy_stats,
+    get_scan_by_id,
+    delete_scan_by_id,
+)
 from backend.schemas import (
     demonstrate_embedding_relationship,
     demonstrate_referencing_relationship,
@@ -39,6 +44,19 @@ async def get_scan_history(
         )
 
 
+@router.options(
+    "/history",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Discover allowed HTTP methods on history collection (204 No Content)",
+)
+async def options_scan_history() -> Response:
+    """Return 204 No Content with Allow header for history endpoints."""
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT,
+        headers={"Allow": "GET, DELETE, OPTIONS"},
+    )
+
+
 @router.get(
     "/history/{scan_id}",
     status_code=status.HTTP_200_OK,
@@ -46,14 +64,29 @@ async def get_scan_history(
 )
 async def get_scan_history_by_id(scan_id: int):
     """Returns a single scan metadata record or HTTP 404 Not Found."""
-    records = get_history(limit=100)
-    matched = next((r for r in records if int(r.get("id", -1)) == scan_id), None)
+    matched = get_scan_by_id(scan_id)
     if not matched:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Scan history record '{scan_id}' not found.",
         )
     return {"success": True, "status": 200, "data": matched}
+
+
+@router.delete(
+    "/history/{scan_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a scan history record by ID (204 No Content or 404 Not Found)",
+)
+async def delete_scan_history_by_id(scan_id: int) -> Response:
+    """Delete a scan history record and return HTTP 204 No Content, or 404 if missing."""
+    deleted = delete_scan_by_id(scan_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Scan history record '{scan_id}' not found.",
+        )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

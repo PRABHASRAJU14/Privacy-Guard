@@ -1,7 +1,7 @@
 """Deterministic Purpose-Aware Data Minimization Engine for PrivacyGuard.
 Maps business and sharing contexts to granular KEEP and PROTECT policies.
 """
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 from backend.schemas.scan import DetectedPIIItem
 from backend.schemas.purpose import RecommendationItem, PurposeAnalyzeResponse
 

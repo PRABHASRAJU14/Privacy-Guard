@@ -8,19 +8,22 @@ Tests Real Multimodal Document Processing:
 - Expense Reimbursement Scenario (Uber receipt with kept proof & protected account/balance/unrelated spends)
 """
 import io
-import os
 import sys
+from pathlib import Path
 import unittest
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 import pymupdf
 from fastapi.testclient import TestClient
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from backend.main import app
-from backend.services.ocr import is_ocr_available, get_ocr_status
-from backend.services.pdf_redactor import verify_pdf_redaction
+from backend.services.ocr import get_ocr_status
 
 client = TestClient(app)
 

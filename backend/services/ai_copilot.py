@@ -5,7 +5,7 @@ import os
 import re
 import json
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 import httpx
 from pydantic import BaseModel, Field, ConfigDict
 from backend.prompts.purpose_prompts import (
@@ -196,3 +196,15 @@ async def evaluate_purpose_with_llm(
             logger.warning("OpenAI prompt evaluation fallback triggered: %s", type(exc).__name__)
 
     return evaluate_with_ai_fallback(purpose, detected_items)
+
+
+__all__ = [
+    "EntityDecision",
+    "AIPurposeEvaluation",
+    "PURPOSE_MINIMIZATION_SYSTEM_PROMPT",
+    "FEW_SHOT_EXAMPLES",
+    "sanitize_input_for_prompt",
+    "build_evaluation_prompt",
+    "evaluate_with_ai_fallback",
+    "evaluate_purpose_with_llm",
+]

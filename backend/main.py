@@ -273,6 +273,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
             "success": False,
             "status": exc.status_code,
             "error": exc.detail,
+            "detail": exc.detail,
         },
     )
 
@@ -281,7 +282,7 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     """Clean JSON response for invalid payloads."""
-    status_code = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+    status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     return JSONResponse(
         status_code=status_code,
         content={

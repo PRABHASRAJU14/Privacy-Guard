@@ -16,10 +16,15 @@ Tests:
 14. End-to-end full protection lifecycle with receipt verification
 """
 import os
+import sys
+from pathlib import Path
 import unittest
-import sqlite3
 import hashlib
 from fastapi.testclient import TestClient
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 # Set up test database environment BEFORE importing database/main modules
 TEST_DB_PATH = os.path.join(

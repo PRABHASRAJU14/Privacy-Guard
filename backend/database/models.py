@@ -328,3 +328,48 @@ def get_privacy_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
         "average_risk_after": average_risk_after,
         "average_exposure_reduction": average_exposure_reduction,
     }
+
+
+def get_scan_by_id(scan_id: int, db_path: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    """Retrieve a single scan metadata record by primary key ID, or None if not found."""
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT id, timestamp, input_type, purpose, risk_before, risk_after,
+                   detected_count, protected_count, kept_count, protection_percentage,
+                   safe_to_share, output_file_type, protection_receipt_hash
+            FROM scan_history
+            WHERE id = ?
+            """,
+            (scan_id,),
+        )
+        row = cursor.fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "timestamp": row["timestamp"],
+        "input_type": row["input_type"],
+        "purpose": row["purpose"],
+        "risk_before": row["risk_before"],
+        "risk_after": row["risk_after"],
+        "detected_count": row["detected_count"],
+        "protected_count": row["protected_count"],
+        "kept_count": row["kept_count"],
+        "protection_percentage": row["protection_percentage"],
+        "safe_to_share": bool(row["safe_to_share"]),
+        "output_file_type": row["output_file_type"],
+        "protection_receipt_hash": row["protection_receipt_hash"],
+    }
+
+
+def delete_scan_by_id(scan_id: int, db_path: Optional[str] = None) -> bool:
+    """Delete a single scan metadata record by primary key ID. Returns True if deleted."""
+    with get_db_connection(db_path) as conn:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM audit_events WHERE scan_id = ?", (scan_id,))
+        cursor.execute("DELETE FROM scan_history WHERE id = ?", (scan_id,))
+        deleted = cursor.rowcount > 0
+        conn.commit()
+    return deleted

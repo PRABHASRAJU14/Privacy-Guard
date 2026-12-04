@@ -1,5 +1,5 @@
 """Schemas for scan history and privacy audit statistics."""
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict
 from pydantic import BaseModel, Field, NonNegativeInt, ConfigDict
 
 

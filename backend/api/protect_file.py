@@ -52,6 +52,25 @@ def _cleanup_ephemeral_upload(file_path: Optional[str]) -> None:
             logger.warning("Failed to remove ephemeral upload %s: %s", os.path.basename(file_path), exc)
 
 
+def _parse_json_form_field(raw_value: Optional[str], field_name: str, expected_type: type, default: Any) -> Any:
+    """Parse an optional JSON form field and verify its top-level container type."""
+    if not raw_value:
+        return default
+    try:
+        parsed = json.loads(raw_value)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid JSON in '{field_name}': {exc.msg}",
+        )
+    if not isinstance(parsed, expected_type):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Field '{field_name}' must be a JSON {expected_type.__name__}.",
+        )
+    return parsed
+
+
 def _compute_risk_scores(detected_list: List[Any], decisions_dict: Dict[str, str]):
     """Deterministically calculate risk_before, risk_after, and exposure_reduction."""
     items_before = []
@@ -161,7 +180,7 @@ async def protect_image(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty.")
     if len(image_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Image exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
         )
 
@@ -172,19 +191,8 @@ async def protect_image(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid image content: {str(e)}")
 
     # 2. Parse decisions and detected entities
-    decisions_dict: Dict[str, str] = {}
-    if decisions:
-        try:
-            decisions_dict = json.loads(decisions)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'decisions': {exc.msg}")
-
-    detected_list: List[Dict[str, Any]] = []
-    if detected:
-        try:
-            detected_list = json.loads(detected)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'detected': {exc.msg}")
+    decisions_dict: Dict[str, str] = _parse_json_form_field(decisions, "decisions", dict, {})
+    detected_list: List[Dict[str, Any]] = _parse_json_form_field(detected, "detected", list, [])
 
     # If detected list was not supplied, run OCR + detector on the image
     if not detected_list:
@@ -207,7 +215,9 @@ async def protect_image(
     if purpose and not decisions_dict:
         resolved_items: List[DetectedPIIItem] = []
         for d in detected_list:
-            matches = detect_pii(d.get("value", ""))
+            if not isinstance(d, dict):
+                continue
+            matches = detect_pii(str(d.get("value") or ""))
             if matches:
                 resolved_items.append(matches[0])
         purpose_analysis = analyze_purpose(purpose, resolved_items)
@@ -339,35 +349,32 @@ async def protect_pdf(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded PDF is empty.")
     if len(pdf_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"PDF exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
         )
 
     # 1. Parse decisions and detected entities
-    decisions_dict: Dict[str, str] = {}
-    if decisions:
-        try:
-            decisions_dict = json.loads(decisions)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'decisions': {exc.msg}")
-
-    detected_list: List[Dict[str, Any]] = []
-    if detected:
-        try:
-            detected_list = json.loads(detected)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid JSON in 'detected': {exc.msg}")
+    decisions_dict: Dict[str, str] = _parse_json_form_field(decisions, "decisions", dict, {})
+    detected_list: List[Dict[str, Any]] = _parse_json_form_field(detected, "detected", list, [])
 
     # If detected entities not provided, extract on the fly
     if not detected_list:
-        pdf_data = extract_pdf_data(pdf_bytes)
-        detected_list = pdf_data.get("detected", [])
+        try:
+            pdf_data = extract_pdf_data(pdf_bytes)
+            detected_list = pdf_data.get("detected", [])
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Could not parse PDF document: {exc}",
+            )
 
     # If purpose was specified and decisions_dict is empty, resolve with purpose engine
     if purpose and not decisions_dict:
         resolved_items: List[DetectedPIIItem] = []
         for d in detected_list:
-            matches = detect_pii(d.get("value", ""))
+            if not isinstance(d, dict):
+                continue
+            matches = detect_pii(str(d.get("value") or ""))
             if matches:
                 resolved_items.append(matches[0])
         purpose_analysis = analyze_purpose(purpose, resolved_items)

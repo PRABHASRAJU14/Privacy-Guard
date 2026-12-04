@@ -21,7 +21,7 @@ async def analyze_purpose_endpoint(payload: PurposeAnalyzeRequest) -> PurposeAna
     try:
         if not payload.purpose or not payload.purpose.strip():
             raise HTTPException(
-                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Field 'purpose' must be a non-empty string.",
             )
         logger.info(

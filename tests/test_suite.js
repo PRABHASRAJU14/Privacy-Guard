@@ -758,6 +758,24 @@ async function runTestSuite() {
         assert.strictEqual(copilotRes.status, 200);
         const copilotJson = JSON.parse(copilotRes.body);
         assert.ok(copilotJson.provenance.messages_count >= 4);
+
+        // Parameterized route 405, upload path-traversal 400, JWT 422/401 + WWW-Authenticate
+        const param405 = await dispatchRequest("PATCH", "/api/v1/scans/scan-001", { text: "test" });
+        assert.strictEqual(param405.status, 405);
+        assert.strictEqual(param405.headers.allow, "GET, PUT, DELETE");
+
+        const upload400 = await dispatchRequest("POST", "/api/upload", {
+            filename: "../../etc/passwd",
+            file_content: "test"
+        });
+        assert.strictEqual(upload400.status, 400);
+
+        const jwt422 = await dispatchRequest("POST", "/api/auth/jwt/sign", { username: 12345 });
+        assert.strictEqual(jwt422.status, 422);
+
+        const jwt401 = await dispatchRequest("POST", "/api/auth/jwt/verify", { token: "invalid.jwt.token" });
+        assert.strictEqual(jwt401.status, 401);
+        assert.strictEqual(jwt401.headers["www-authenticate"], "Bearer");
     });
 
     console.log("\n========================================================");

@@ -2,7 +2,7 @@
 Applies context-specific and format-preserving masking to sensitive PII entities.
 """
 import re
-from typing import List, Dict, Tuple
+from typing import List, Dict, Tuple, Sequence, Union, Any
 from backend.schemas.scan import DetectedPIIItem
 
 
@@ -119,7 +119,7 @@ def get_mask_for_item(item_type: str, raw_value: str) -> str:
 
 def redact_text(
     original_text: str,
-    detected_items: List[DetectedPIIItem],
+    detected_items: Sequence[Union[DetectedPIIItem, Dict[str, Any]]],
     decisions: Dict[str, str],
 ) -> Tuple[str, int, int]:
     """Redact sensitive PII items in text based on user or purpose decisions.

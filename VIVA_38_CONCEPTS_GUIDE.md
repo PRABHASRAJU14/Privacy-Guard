@@ -26,7 +26,7 @@
 | 14 | **Backend deployment** | 0.2 | Backend & Design | `render.yaml`, `Procfile`, `server.js` | ✅ 100% Tested |
 | 15 | **File upload handling** | 0.2 | Backend & Design | `server.js` (`/api/upload`) | ✅ 100% Tested |
 | 16 | **Request body validation** | 0.2 | Backend & Design | `server.js` | ✅ 100% Tested |
-| 16b | **HTTP status codes used correctly** | 0.2 | Backend & Design | `server.js` (`/api/v1/status-codes/200..500`) | ✅ 100% Tested |
+| 16b | **HTTP status codes used correctly** | 0.2 | Backend & Design | `backend/api/scans_router.js`, `backend/services/http_status_handler.js`, `backend/api/scans_restful.py` | ✅ 100% Tested |
 | 17 | **Automated API testing / integration tests** | 0.2 | Engineering | `tests/test_suite.js` | ✅ 100% Tested |
 | 18 | **Containerization with Docker** | 0.5 | Engineering | `Dockerfile`, `docker-compose.yml` | ✅ 100% Tested |
 | 19 | **Writing unit tests** | 0.3 | Engineering | `tests/test_suite.js` | ✅ 100% Tested |
@@ -171,7 +171,7 @@
   > *"Incoming payloads are semantically validated before hitting business logic. If required fields like `text` or `filename` are missing or invalid, the server responds with HTTP `422 Unprocessable Entity` accompanied by field-level error descriptions."*
 
 #### 16b. HTTP Status Codes Used Correctly (0.2 pts)
-- **File:** `server.js` (`/api/v1/status-codes/200..500`, `/api/v1/scans`), `backend/api/scans_restful.py`
+- **File:** `backend/api/scans_router.js`, `backend/services/http_status_handler.js`, `backend/api/scans_restful.py`, `backend/api/auth.py`, `server.js`
 - **Your Answer:**
   > *"We strictly adhere to RFC 9110 HTTP semantics: `200 OK` for reads/updates, `201 Created` with a `Location` header for new resources, `204 No Content` for deletions, `400 Bad Request` for syntactically malformed JSON, `401 Unauthorized` for missing JWTs, `403 Forbidden` for role violations, `404 Not Found` for non-existent IDs, `422 Unprocessable Entity` for semantic validation errors, and `500 Internal Server Error` for unhandled server exceptions."*
 

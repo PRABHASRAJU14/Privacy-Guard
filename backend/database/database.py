@@ -3,7 +3,7 @@ import os
 import sqlite3
 import logging
 from contextlib import contextmanager
-from typing import Generator, Set
+from typing import Generator, Optional, Set
 
 logger = logging.getLogger("privacyguard.database")
 
@@ -25,7 +25,7 @@ def _open_raw_connection(path: str) -> sqlite3.Connection:
     return conn
 
 
-def init_db(db_path: str = None) -> None:
+def init_db(db_path: Optional[str] = None) -> None:
     """Initialize database tables and indexes automatically on startup."""
     target_path = db_path or get_db_path()
     os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
@@ -99,7 +99,7 @@ def init_db(db_path: str = None) -> None:
 
 
 @contextmanager
-def get_db_connection(db_path: str = None) -> Generator[sqlite3.Connection, None, None]:
+def get_db_connection(db_path: Optional[str] = None) -> Generator[sqlite3.Connection, None, None]:
     """Context manager for SQLite connection with safe PRAGMA configurations.
     Uses sqlite3.Row for dictionary-like column access and ensures atomic commit/rollback.
     Automatically self-initializes schema on first access if needed.

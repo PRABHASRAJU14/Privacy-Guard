@@ -1,7 +1,7 @@
 """Deterministic Purpose-Aware Data Minimization Engine for PrivacyGuard.
 Maps business and sharing contexts to granular KEEP and PROTECT policies.
 """
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Sequence, Union
 from backend.schemas.scan import DetectedPIIItem
 from backend.schemas.purpose import RecommendationItem, PurposeAnalyzeResponse
 
@@ -223,7 +223,7 @@ def normalize_purpose_key(raw_purpose: str) -> str:
 
 
 def analyze_purpose(
-    purpose: str, detected: List[DetectedPIIItem]
+    purpose: str, detected: Sequence[Union[DetectedPIIItem, Dict[str, Any]]]
 ) -> PurposeAnalyzeResponse:
     """Analyze detected PII against the specified purpose policy.
     Returns recommendations (KEEP / PROTECT) with explainability rationales.

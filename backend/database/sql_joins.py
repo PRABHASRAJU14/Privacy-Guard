@@ -62,7 +62,8 @@ def init_relational_db(db_path: Optional[str] = None) -> sqlite3.Connection:
 
     # Populate baseline demo data if empty
     cursor.execute("SELECT COUNT(*) AS cnt FROM users;")
-    if cursor.fetchone()["cnt"] == 0:
+    cnt_row = cursor.fetchone()
+    if cnt_row is not None and cnt_row["cnt"] == 0:
         cursor.execute("INSERT INTO users (name, email, department) VALUES ('Prabhas Raju', 'prabhas@privacyguard.local', 'Engineering');")
         cursor.execute("INSERT INTO users (name, email, department) VALUES ('Ananya Sharma', 'ananya@privacyguard.local', 'Finance');")
         cursor.execute("INSERT INTO users (name, email, department) VALUES ('Karthik V', 'karthik@privacyguard.local', 'Legal');")

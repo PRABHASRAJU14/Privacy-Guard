@@ -37,6 +37,7 @@ const {
     sendMethodNotAllowed,
     attachResponseStatusHelpers,
 } = require("./backend/services/http_status_handler");
+const { createScansExpressRouter } = require("./backend/api/scans_router");
 
 // Import Universal Domain-Specific Loggers (Every Logger has its own matters)
 const {
@@ -688,84 +689,6 @@ const server = http.createServer((req, res) => {
                 return;
             }
 
-            // 6. HTTP STATUS CODES USED CORRECTLY (0.2 pts • Backend & System Design)
-            // Explicit endpoints demonstrating RFC 9110 method + status code semantics
-            if (pathname === "/api/v1/status-codes/200") {
-                if (req.method !== "GET" && req.method !== "POST") {
-                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "GET, POST" });
-                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed" }));
-                    return;
-                }
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, message: "200 OK — Standard success response." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/201") {
-                if (req.method !== "POST") {
-                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "POST" });
-                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "201 Created requires POST." }));
-                    return;
-                }
-                res.writeHead(201, { "Content-Type": "application/json", "Location": "/api/v1/scans/scan-demo-201" });
-                res.end(JSON.stringify({ status: 201, message: "201 Created — Resource created with Location header." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/204") {
-                if (req.method !== "DELETE") {
-                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "DELETE" });
-                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "204 No Content demo requires DELETE." }));
-                    return;
-                }
-                res.writeHead(204);
-                res.end();
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/400") {
-                res.writeHead(400, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 400, error: "Bad Request — Syntactically invalid payload." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/401") {
-                res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
-                res.end(JSON.stringify({ status: 401, error: "Unauthorized — Authentication token missing or invalid." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/403") {
-                res.writeHead(403, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 403, error: "Forbidden — Access denied for current role." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/404") {
-                res.writeHead(404, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 404, error: "Not Found — Requested resource does not exist." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/409") {
-                res.writeHead(409, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 409, error: "Conflict — Resource with this identifier already exists." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/415") {
-                res.writeHead(415, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 415, error: "Unsupported Media Type — File format not supported." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/422") {
-                if (req.method !== "POST") {
-                    res.writeHead(405, { "Content-Type": "application/json", "Allow": "POST" });
-                    res.end(JSON.stringify({ status: 405, error: "Method Not Allowed", message: "422 demo requires POST." }));
-                    return;
-                }
-                res.writeHead(422, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity — Semantic validation failure." }));
-                return;
-            }
-            if (pathname === "/api/v1/status-codes/500") {
-                res.writeHead(500, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 500, error: "Internal Server Error — Demonstration unhandled server exception." }));
-                return;
-            }
-
             // Protected RBAC Audit Export Endpoint (401 Unauthorized / 403 Forbidden / 200 OK)
             if (pathname === "/api/v1/admin/audit-export" && req.method === "GET") {
                 const authHeader = req.headers.authorization || "";
@@ -1138,12 +1061,7 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/scan/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
                 if (typeof data.text !== "string" || !data.text.trim()) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Field 'text' is required and must be a non-empty string."
-                    }));
+                    sendError(res, 422, "Field 'text' is required and must be a non-empty string.");
                     return;
                 }
                 const detected = detectPII(data.text);
@@ -1155,13 +1073,12 @@ const server = http.createServer((req, res) => {
                     riskLevel: risk.level,
                     types: detected.map(d => d.type)
                 });
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({
+                sendJson(res, 200, {
                     success: true,
                     total_detected: detected.length,
                     risk,
                     detected
-                }));
+                });
                 return;
             }
 
@@ -1183,8 +1100,7 @@ const server = http.createServer((req, res) => {
                     totalKeep: result.total_keep,
                     totalProtect: result.total_protect
                 });
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(result));
+                sendJson(res, 200, result);
                 return;
             }
 
@@ -1215,8 +1131,7 @@ const server = http.createServer((req, res) => {
                     riskLevel: result.risk_level,
                     sha256: result.receipt.sha256
                 });
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(result));
+                sendJson(res, 200, result);
                 return;
             }
 
@@ -1228,23 +1143,19 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/ai/agent" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (body.text !== undefined && typeof body.text !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'text' must be a string." }));
+                    sendError(res, 422, "Field 'text' must be a string.");
                     return;
                 }
                 const text = body.text || "Merchant: Uber India, Amount: ₹2,850, Bank: 4821 0098 7712";
                 const purpose = body.purpose || "expense_reimbursement";
                 const agentResult = await autonomousAgent.runAgentWorkflow(text, purpose);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(agentResult));
+                sendJson(res, 200, agentResult);
                 return;
             }
 
             // 2. LLM Eval Sets & Automated Benchmarking (0.5 pts)
             if (pathname === "/api/ai/eval" && req.method === "GET") {
-                const benchmark = aiSuite.runLLMEvalBenchmark();
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(benchmark));
+                sendJson(res, 200, aiSuite.runLLMEvalBenchmark());
                 return;
             }
 
@@ -1268,21 +1179,18 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/ai/rag" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (body.query !== undefined && typeof body.query !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'query' must be a string." }));
+                    sendError(res, 422, "Field 'query' must be a string.");
                     return;
                 }
                 const query = body.query || "expense reimbursement";
                 const hits = ragKnowledgeBase.retrieveRelevantPolicy(query, 2);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ query, matches: hits }));
+                sendJson(res, 200, { query, matches: hits });
                 return;
             }
 
             // 5. Token & Cost Monitoring (0.3 pts)
             if (pathname === "/api/ai/cost" && req.method === "GET") {
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(tokenMonitor.getSummary()));
+                sendJson(res, 200, tokenMonitor.getSummary());
                 return;
             }
 
@@ -1744,6 +1652,7 @@ if (require.main === module) {
     });
 }
 
+server.createScansExpressRouter = createScansExpressRouter;
 server.detectPII = detectPII;
 server.calculateRisk = calculateRisk;
 server.analyzePurpose = analyzePurpose;

@@ -12,8 +12,8 @@ Demonstrates the two core schema design patterns in MongoDB / NoSQL:
    - Benefits: Avoids MongoDB 16MB BSON document limit, prevents write amplification, decouples lifecycles.
 """
 from typing import List, Optional, Literal
-from datetime import datetime
-from pydantic import BaseModel, Field
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field, ConfigDict
 
 
 # ============================================================================
@@ -44,7 +44,7 @@ class ReceiptEmbedded(BaseModel):
     receipt_hash: str = Field(..., description="SHA-256 tamper-evident digest")
     signature_algorithm: str = Field(default="HMAC-SHA256")
     verified: bool = Field(default=True)
-    generated_at: datetime = Field(default_factory=datetime.utcnow)
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class ScanAuditDocumentEmbedded(BaseModel):
@@ -61,7 +61,7 @@ class ScanAuditDocumentEmbedded(BaseModel):
     purpose: str = Field(..., description="Data processing purpose (e.g. expense_reimbursement)")
     overall_risk: int = Field(..., ge=0, le=100)
     risk_level: Literal["SAFE", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     
     # 🌟 EMBEDDED RELATIONSHIPS (1:Few, stored inline in BSON)
     findings: List[FindingEmbedded] = Field(
@@ -73,9 +73,9 @@ class ScanAuditDocumentEmbedded(BaseModel):
         description="Embedded cryptographic proof sub-document"
     )
 
-    class Config:
-        populate_by_name = True
-        json_schema_extra = {
+    model_config = ConfigDict(
+        populate_by_name=True,
+        json_schema_extra={
             "example": {
                 "_id": "6739bc4f89d31a54b9821ef1",
                 "scan_id": "scan-901",
@@ -98,7 +98,8 @@ class ScanAuditDocumentEmbedded(BaseModel):
                     "verified": True
                 }
             }
-        }
+        },
+    )
 
 
 # ============================================================================
@@ -113,10 +114,9 @@ class UserReference(BaseModel):
     username: str = Field(..., min_length=3)
     email: str = Field(..., description="User email address")
     department: str = Field(default="Compliance")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ScanDocumentReferenced(BaseModel):
@@ -138,11 +138,11 @@ class ScanDocumentReferenced(BaseModel):
     purpose: str
     risk_score: int
     risk_level: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    class Config:
-        populate_by_name = True
-        json_schema_extra = {
+    model_config = ConfigDict(
+        populate_by_name=True,
+        json_schema_extra={
             "example": {
                 "_id": "6739bc4f89d31a54b9821ef2",
                 "scan_id": "scan-902",
@@ -151,4 +151,5 @@ class ScanDocumentReferenced(BaseModel):
                 "risk_score": 75,
                 "risk_level": "HIGH"
             }
-        }
+        },
+    )

@@ -78,7 +78,7 @@ def create_scan_record(
                 protection_receipt_hash,
             ),
         )
-        scan_id = cursor.lastrowid
+        scan_id = int(cursor.lastrowid or 0)
 
     logger.info(
         "Recorded scan_history [ID: %d, type: %s, detected: %d, risk: %d]",
@@ -183,7 +183,7 @@ def record_audit_event(
                 meta_json,
             ),
         )
-        event_id = cursor.lastrowid
+        event_id = int(cursor.lastrowid or 0)
 
     logger.info("Recorded audit_event [ID: %d, event: %s, scan_id: %s]", event_id, event_type, scan_id)
     return event_id
@@ -242,7 +242,8 @@ def get_privacy_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
 
         # 1. Total Scans and Counts by Input Type
         cursor.execute("SELECT COUNT(*) AS total FROM scan_history")
-        total_scans = cursor.fetchone()["total"]
+        total_row = cursor.fetchone()
+        total_scans = total_row["total"] if total_row else 0
 
         cursor.execute(
             "SELECT input_type, COUNT(*) AS cnt FROM scan_history GROUP BY input_type"
@@ -256,7 +257,8 @@ def get_privacy_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
         cursor.execute(
             "SELECT COUNT(*) AS protected_docs FROM scan_history WHERE protected_count > 0"
         )
-        protected_documents = cursor.fetchone()["protected_docs"]
+        prot_row = cursor.fetchone()
+        protected_documents = prot_row["protected_docs"] if prot_row else 0
 
         # 3. Total Sensitive Items Detected & Protected
         cursor.execute(
@@ -267,8 +269,8 @@ def get_privacy_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
             """
         )
         item_sums = cursor.fetchone()
-        total_sensitive_items_detected = item_sums["total_detected"]
-        total_sensitive_items_protected = item_sums["total_protected"]
+        total_sensitive_items_detected = item_sums["total_detected"] if item_sums else 0
+        total_sensitive_items_protected = item_sums["total_protected"] if item_sums else 0
 
         # 4. Leaks Averted (deterministic: detected > 0 AND protected > 0)
         cursor.execute(
@@ -278,7 +280,8 @@ def get_privacy_stats(db_path: Optional[str] = None) -> Dict[str, Any]:
             WHERE detected_count > 0 AND protected_count > 0
             """
         )
-        leaks_averted = cursor.fetchone()["leaks_averted"]
+        leaks_row = cursor.fetchone()
+        leaks_averted = leaks_row["leaks_averted"] if leaks_row else 0
 
         # 5. Average Risk Scores
         cursor.execute("SELECT AVG(risk_before) AS avg_before FROM scan_history")

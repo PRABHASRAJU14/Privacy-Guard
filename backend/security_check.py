@@ -28,7 +28,7 @@ def check_db(db_path: str):
     matches = []
     for table in tables:
         cur.execute(f"SELECT * FROM {table}")
-        columns = [desc[0] for desc in cur.description]
+        columns = [desc[0] for desc in (cur.description or [])]
         rows = cur.fetchall()
         print(f"  Scanning table '{table}': {len(rows)} rows, columns: {columns}")
         for row in rows:

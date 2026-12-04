@@ -155,6 +155,11 @@ async def update_scan(scan_id: str, payload: ScanUpdatePayload):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Update payload must include at least one modifiable field."
         )
+    if any(isinstance(v, str) and not v.strip() for v in update_data.values()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Updated string fields must not be blank."
+        )
     record.update(update_data)
     record["updated_at"] = datetime.now(timezone.utc).isoformat()
     return {

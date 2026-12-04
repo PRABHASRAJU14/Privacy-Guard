@@ -8,6 +8,7 @@
     "test": "node tests/test_suite.js"
   },
   "dependencies": {
+    "express": "^4.21.2",
     "mongoose": "^8.8.0",
     "ws": "^8.18.0",
     "react": "^18.3.1",

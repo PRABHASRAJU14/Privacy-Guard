@@ -55,7 +55,7 @@ node server.js
 * **React SPA (Client-Side Routed):** `http://127.0.0.1:8000/app`
 * **Server-Side Rendered (SSR) Report:** `http://127.0.0.1:8000/ssr/report/scan-001`
 * **RESTful Scans API:** `http://127.0.0.1:8000/api/v1/scans`
-* **RFC 9110 HTTP Status Codes:** `http://127.0.0.1:8000/api/v1/status-codes`
+* **Swagger / OpenAPI Docs (FastAPI):** `http://127.0.0.1:8000/docs`
 
 #### Option C: Python FastAPI Backend
 ```powershell
@@ -122,7 +122,7 @@ PrivacyGuard implements 100% of the academic evaluation rubric concepts across a
 | **Backend deployment** | **0.2 pts** | `Procfile`, `render.yaml` | ✅ Verified (`npm test` Test 14) |
 | **File upload handling** | **0.2 pts** | `backend/api/protect_file.py`, `server.js` (`/api/v1/files/upload`) | ✅ Verified (`npm test` Test 15) |
 | **Request body validation** | **0.2 pts** | `backend/schemas/scan.py`, `server.js` (`/api/v1/scans`) | ✅ Verified (`npm test` Test 16) |
-| **HTTP status codes used correctly** | **0.2 pts** | `backend/api/status_codes.py`, `server.js` (`/api/v1/status-codes/200..500`) | ✅ Verified (`npm test` Test 16b & Python unittest) |
+| **HTTP status codes used correctly** | **0.2 pts** | `backend/api/scans_router.js`, `backend/services/http_status_handler.js`, `backend/api/scans_restful.py`, `backend/api/auth.py` | ✅ Verified (`npm test` Test 16b & Test 43 & Python unittest) |
 
 ### 🔷 Domain 4: Engineering Practices
 | Rubric Concept | Points | Exact Project File | Verification Status |

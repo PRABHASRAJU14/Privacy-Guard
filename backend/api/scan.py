@@ -23,7 +23,7 @@ async def scan_text(payload: TextScanRequest) -> TextScanResponse:
         raw_text = payload.text
         if not raw_text or not raw_text.strip():
             raise HTTPException(
-                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Field 'text' must be a non-empty string.",
             )
 

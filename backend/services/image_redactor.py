@@ -6,7 +6,7 @@ import os
 import uuid
 import logging
 from typing import List, Dict, Any, Tuple, Optional
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 logger = logging.getLogger("privacyguard.image_redactor")
 

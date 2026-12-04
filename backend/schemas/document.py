@@ -1,5 +1,5 @@
 """Schemas for multimodal document and image processing."""
-from typing import List, Optional, Dict, Any
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from backend.schemas.scan import RiskInfo
 from backend.schemas.protection import ProtectionReceipt

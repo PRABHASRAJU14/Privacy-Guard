@@ -2,20 +2,19 @@
 Covers Purpose-Aware Minimization, Text Redaction, and Explainability.
 """
 import sys
+from pathlib import Path
 import unittest
 from fastapi.testclient import TestClient
 
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from backend.main import app
-from backend.services.purpose_engine import (
-    analyze_purpose,
-    PURPOSE_POLICIES,
-    PURPOSE_ALIASES,
-)
 from backend.services.text_redactor import (
-    redact_text,
     mask_email,
     mask_phone,
     mask_aadhaar,

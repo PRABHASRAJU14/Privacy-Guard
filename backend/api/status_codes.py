@@ -79,10 +79,10 @@ async def status_404_not_found():
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found — Requested resource does not exist.")
 
 
-@router.post("/422", status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422))
+@router.post("/422", status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 async def status_422_unprocessable():
     raise HTTPException(
-        status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         detail="Unprocessable Entity — Semantic validation failure.",
     )
 

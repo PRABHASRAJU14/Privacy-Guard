@@ -11,7 +11,6 @@ Demonstrates:
 3. Resilience: Operates with live MongoDB or built-in in-memory fallback.
 """
 
-import os
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, List
@@ -22,8 +21,6 @@ from backend.schemas import (
     ScanAuditDocumentEmbedded,
     UserReference,
     ScanDocumentReferenced,
-    demonstrate_embedding_relationship,
-    demonstrate_referencing_relationship,
 )
 
 

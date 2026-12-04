@@ -11,7 +11,6 @@ Fully validates:
 import sys
 import unittest
 from pathlib import Path
-from datetime import datetime
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -21,23 +20,17 @@ if str(PROJECT_ROOT) not in sys.path:
 # Service imports
 from backend.services.validator import (
     validate_verhoeff,
-    validate_aadhaar,
     validate_card,
     validate_pan,
     validate_upi,
-    validate_indian_phone,
-    validate_email,
 )
 from backend.services.purpose_engine import analyze_purpose
-from backend.services.risk_engine import calculate_risk
 from backend.services.text_redactor import redact_text
 
 # Schema imports (NoSQL Embedding vs Referencing)
 from backend.schemas import (
     AddressEmbedded,
     UserEmbedded,
-    CommentEmbedded,
-    PostEmbedded,
     AuthorReferenced,
     BookReferenced,
     FindingEmbedded,
@@ -283,6 +276,66 @@ def test_http_status_codes_used_correctly():
     # GET again -> 404 Not Found
     get_404 = client.get(f"/api/v1/scans/{created_id}")
     assert get_404.status_code == 404
+
+    # PATCH on /api/v1/scans/{id} -> 405 Method Not Allowed
+    patch_405 = client.patch(f"/api/v1/scans/{created_id}", json={"purpose": "audit"})
+    assert patch_405.status_code == 405
+
+    # Auth endpoints: 201 Created (+ Location), 409 Conflict, 422 Validation, 200 Login, 401/403 RBAC
+    reg_201 = client.post(
+        "/api/auth/register",
+        json={
+            "username": "viva_tester_201",
+            "email": "viva_tester_201@privacyguard.local",
+            "password": "password123",
+            "role": "user",
+        },
+    )
+    assert reg_201.status_code == 201
+    assert reg_201.headers.get("location") == "/api/auth/users/viva_tester_201"
+
+    reg_409 = client.post(
+        "/api/auth/register",
+        json={
+            "username": "viva_tester_201",
+            "email": "viva_tester_201@privacyguard.local",
+            "password": "password123",
+            "role": "user",
+        },
+    )
+    assert reg_409.status_code == 409
+
+    reg_422 = client.post("/api/auth/register", json={"username": "x", "email": "bad", "password": "1"})
+    assert reg_422.status_code == 422
+
+    login_401 = client.post("/api/auth/login", json={"username": "viva_tester_201", "password": "wrong"})
+    assert login_401.status_code == 401
+    assert login_401.headers.get("www-authenticate") == "Bearer"
+
+    login_200 = client.post("/api/auth/login", json={"username": "viva_tester_201", "password": "password123"})
+    assert login_200.status_code == 200
+    user_token = login_200.json()["token"]
+
+    admin_401 = client.get("/api/auth/admin-only")
+    assert admin_401.status_code == 401
+    assert admin_401.headers.get("www-authenticate") == "Bearer"
+
+    admin_403 = client.get("/api/auth/admin-only", headers={"Authorization": f"Bearer {user_token}"})
+    assert admin_403.status_code == 403
+
+    admin_login = client.post("/api/auth/login", json={"username": "admin", "password": "admin"})
+    assert admin_login.status_code == 200
+    admin_200 = client.get(
+        "/api/auth/admin-only",
+        headers={"Authorization": f"Bearer {admin_login.json()['token']}"},
+    )
+    assert admin_200.status_code == 200
+
+    # History ID endpoints -> 404 Not Found for missing ID
+    hist_404 = client.get("/api/history/999999")
+    assert hist_404.status_code == 404
+    hist_del_404 = client.delete("/api/history/999999")
+    assert hist_del_404.status_code == 404
 
 
 # ============================================================================

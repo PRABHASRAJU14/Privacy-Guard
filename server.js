@@ -29,6 +29,11 @@ const authSecurity = require("./backend/services/auth_security_service");
 const { AdvancedMongoAuditStore } = require("./backend/database/mongo_advanced");
 const { RelationalSQLStore } = require("./backend/database/sql_advanced");
 const systemIntegration = require("./backend/services/system_integration_service");
+const {
+    sendJson,
+    sendError,
+    sendMethodNotAllowed,
+} = require("./backend/services/http_status_handler");
 
 // Import Universal Domain-Specific Loggers (Every Logger has its own matters)
 const {
@@ -1327,6 +1332,13 @@ const server = http.createServer((req, res) => {
             // 1. JWT Issuance & Verification (0.2 pts)
             if (pathname === "/api/auth/jwt/sign" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (
+                    (body.username !== undefined && (typeof body.username !== "string" || !body.username.trim())) ||
+                    (body.role !== undefined && typeof body.role !== "string")
+                ) {
+                    sendError(res, 422, "Fields 'username' and 'role' must be non-empty strings when provided.");
+                    return;
+                }
                 const user = { id: body.id || "usr-1", username: body.username || "prabhas", role: body.role || "compliance_officer" };
                 const token = authSecurity.JWTService.sign(user, 3600);
                 // Domain Logger for Auth Identity matter: JWT creation
@@ -1336,8 +1348,7 @@ const server = http.createServer((req, res) => {
                     role: user.role,
                     ttlSeconds: 3600
                 });
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ success: true, token, user }));
+                sendJson(res, 200, { success: true, token, user });
                 return;
             }
 
@@ -1351,8 +1362,12 @@ const server = http.createServer((req, res) => {
                     valid: result.valid,
                     claims: result.claims ? { user: result.claims.username, role: result.claims.role } : null
                 });
-                res.writeHead(result.valid ? 200 : 401, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(result));
+                sendJson(
+                    res,
+                    result.valid ? 200 : 401,
+                    result,
+                    result.valid ? {} : { "WWW-Authenticate": "Bearer" }
+                );
                 return;
             }
 
@@ -1421,10 +1436,13 @@ const server = http.createServer((req, res) => {
             // 3. Password Hashing (0.2 pts)
             if (pathname === "/api/auth/hash" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (body.password !== undefined && (typeof body.password !== "string" || !body.password.trim())) {
+                    sendError(res, 422, "Field 'password' must be a non-empty string.");
+                    return;
+                }
                 const hashed = authSecurity.PasswordHasher.hash(body.password || "SecureVivaPass2026!");
                 const isMatch = authSecurity.PasswordHasher.verify(body.password || "SecureVivaPass2026!", hashed.salt, hashed.hash);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ algorithm: "PBKDF2-SHA512", iterations: hashed.iterations, verified: isMatch }));
+                sendJson(res, 200, { algorithm: "PBKDF2-SHA512", iterations: hashed.iterations, verified: isMatch });
                 return;
             }
 
@@ -1489,12 +1507,16 @@ const server = http.createServer((req, res) => {
                 const body = await readJsonBody(req);
                 // Validate request body
                 if (!body.filename || !body.file_content) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Fields 'filename' and 'file_content' are required for upload."
-                    }));
+                    sendError(res, 422, "Fields 'filename' and 'file_content' are required for upload.");
+                    return;
+                }
+                if (
+                    typeof body.filename !== "string" ||
+                    body.filename.includes("..") ||
+                    body.filename.includes("/") ||
+                    body.filename.includes("\\")
+                ) {
+                    sendError(res, 400, "Invalid filename: path traversal characters are forbidden.");
                     return;
                 }
                 const allowedExts = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
@@ -1569,9 +1591,12 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/ws/broadcast" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (body.type !== undefined && typeof body.type !== "string") {
+                    sendError(res, 422, "Field 'type' must be a string.");
+                    return;
+                }
                 const result = nativeWebSocketServer.broadcastThreatAlert(body);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, success: true, broadcast: result }));
+                sendJson(res, 200, { status: 200, success: true, broadcast: result });
                 return;
             }
 
@@ -1641,15 +1666,15 @@ const server = http.createServer((req, res) => {
                 "/api/auth/signup": "POST"
             };
             if (ALLOWED_METHODS_BY_ROUTE[pathname]) {
-                res.writeHead(405, {
-                    "Content-Type": "application/json",
-                    "Allow": ALLOWED_METHODS_BY_ROUTE[pathname]
-                });
-                res.end(JSON.stringify({
-                    status: 405,
-                    error: "Method Not Allowed",
-                    message: `Method ${req.method} is not allowed on ${pathname}. Allowed: ${ALLOWED_METHODS_BY_ROUTE[pathname]}`
-                }));
+                sendMethodNotAllowed(res, req.method, pathname, ALLOWED_METHODS_BY_ROUTE[pathname]);
+                return;
+            }
+            if (pathname.startsWith("/api/v1/scans/") && pathname.length > "/api/v1/scans/".length) {
+                sendMethodNotAllowed(res, req.method, pathname, ["GET", "PUT", "DELETE"]);
+                return;
+            }
+            if (pathname.startsWith("/api/v1/mongo/audits/") && pathname.length > "/api/v1/mongo/audits/".length) {
+                sendMethodNotAllowed(res, req.method, pathname, ["GET", "DELETE"]);
                 return;
             }
 

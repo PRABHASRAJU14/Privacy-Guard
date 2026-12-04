@@ -13,6 +13,7 @@ from backend.schemas.document import (
     DetectedDocumentItem,
     BBox,
 )
+from backend.schemas.scan import RiskInfo
 from backend.services.ocr import (
     is_ocr_available,
     extract_text_and_boxes,
@@ -60,7 +61,7 @@ async def scan_image(file: UploadFile = File(...)):
     content = await file.read()
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB",
         )
     if len(content) == 0:
@@ -97,6 +98,8 @@ async def scan_image(file: UploadFile = File(...)):
     try:
         ocr_result = extract_text_and_boxes(image)
     except Exception as e:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
         logger.error(f"OCR execution failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -183,7 +186,7 @@ async def scan_pdf(file: UploadFile = File(...)):
     content = await file.read()
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB",
         )
     if len(content) == 0:
@@ -201,6 +204,8 @@ async def scan_pdf(file: UploadFile = File(...)):
     try:
         pdf_data = extract_pdf_data(content)
     except Exception as e:
+        if os.path.exists(temp_path):
+            os.remove(temp_path)
         logger.error(f"PDF parsing failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -260,6 +265,9 @@ async def scan_pdf(file: UploadFile = File(...)):
     except Exception as db_err:
         logger.warning("Failed to record PDF scan to DB: %s", db_err)
 
+    raw_risk = pdf_data["risk"]
+    risk_model = RiskInfo(**raw_risk) if isinstance(raw_risk, dict) else raw_risk
+
     return PdfScanResponse(
         success=True,
         file_type="pdf",
@@ -267,7 +275,7 @@ async def scan_pdf(file: UploadFile = File(...)):
         file_id=safe_name,
         page_count=pdf_data["page_count"],
         text=pdf_data["text"],
-        risk=pdf_data["risk"],
+        risk=risk_model,
         detected=detected_items,
         total_detected=len(detected_items),
         scan_id=scan_id,

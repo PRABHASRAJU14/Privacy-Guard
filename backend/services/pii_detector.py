@@ -3,7 +3,7 @@ Extracts Aadhaar, PAN, Phone, Email, Cards, Bank Accounts, UPI, and IFSC codes.
 Uses regex, context heuristics, and deterministic validation.
 """
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from backend.schemas.scan import DetectedPIIItem
 from backend.services.validator import (
     validate_aadhaar,

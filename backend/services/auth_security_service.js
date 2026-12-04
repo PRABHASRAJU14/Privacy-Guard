@@ -194,10 +194,11 @@ class JWTService {
             .replace(/\//g, "_");
 
         // Constant-time signature verification
-        const validSig = crypto.timingSafeEqual(
-            Buffer.from(signature),
-            Buffer.from(expectedSignature)
-        );
+        const sigBuf = Buffer.from(signature);
+        const expectedBuf = Buffer.from(expectedSignature);
+        const validSig =
+            sigBuf.length === expectedBuf.length &&
+            crypto.timingSafeEqual(sigBuf, expectedBuf);
 
         if (!validSig) {
             return { valid: false, error: "Invalid cryptographic signature" };

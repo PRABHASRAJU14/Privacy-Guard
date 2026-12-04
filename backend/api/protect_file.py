@@ -30,7 +30,7 @@ PROTECTED_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "protected"
 )
 os.makedirs(UPLOADS_DIR, exist_ok=True)
-PROTECTED_DIR.mkdir(parents=True, exist_ok=True) if hasattr(PROTECTED_DIR, "mkdir") else os.makedirs(PROTECTED_DIR, exist_ok=True)
+os.makedirs(PROTECTED_DIR, exist_ok=True)
 
 MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024
 
@@ -117,7 +117,7 @@ def _compute_risk_scores(detected_list: List[Any], decisions_dict: Dict[str, str
     return risk_before, risk_after, reduction
 
 
-@router.post("/protect/image", response_model=DocumentProtectResponse)
+@router.post("/protect/image", response_model=DocumentProtectResponse, status_code=status.HTTP_200_OK)
 async def protect_image(
     file: Optional[UploadFile] = File(None),
     file_id: Optional[str] = Form(None),
@@ -143,17 +143,17 @@ async def protect_image(
         orig_name = file.filename or "document.png"
     elif file_id:
         if not _is_safe_filename(file_id):
-            raise HTTPException(status_code=400, detail="Invalid file ID format.")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid file ID format.")
         cached_path = os.path.join(UPLOADS_DIR, file_id)
         if not os.path.exists(cached_path):
-            raise HTTPException(status_code=404, detail="Referenced upload was not found.")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referenced upload was not found.")
         with open(cached_path, "rb") as f:
             image_bytes = f.read()
         orig_name = file_id
         _cleanup_ephemeral_upload(cached_path)
     else:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Either an image file or a valid file_id must be provided.",
         )
 
@@ -161,7 +161,7 @@ async def protect_image(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty.")
     if len(image_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
             detail=f"Image exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
         )
 
@@ -169,7 +169,7 @@ async def protect_image(
         image = Image.open(io.BytesIO(image_bytes))
         image.load()
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid image content: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid image content: {str(e)}")
 
     # 2. Parse decisions and detected entities
     decisions_dict: Dict[str, str] = {}
@@ -205,10 +205,12 @@ async def protect_image(
 
     # If purpose was specified and decisions_dict is empty, resolve with purpose engine
     if purpose and not decisions_dict:
-        purpose_analysis = analyze_purpose(purpose, [
-            detect_pii(d.get("value", ""))[0] if detect_pii(d.get("value", "")) else None
-            for d in detected_list
-        ])
+        resolved_items: List[DetectedPIIItem] = []
+        for d in detected_list:
+            matches = detect_pii(d.get("value", ""))
+            if matches:
+                resolved_items.append(matches[0])
+        purpose_analysis = analyze_purpose(purpose, resolved_items)
         for r in purpose_analysis.recommendations:
             decisions_dict[r.type.lower()] = r.decision
 
@@ -294,7 +296,7 @@ async def protect_image(
     )
 
 
-@router.post("/protect/pdf", response_model=DocumentProtectResponse)
+@router.post("/protect/pdf", response_model=DocumentProtectResponse, status_code=status.HTTP_200_OK)
 async def protect_pdf(
     file: Optional[UploadFile] = File(None),
     file_id: Optional[str] = Form(None),
@@ -319,17 +321,17 @@ async def protect_pdf(
         orig_name = file.filename or "document.pdf"
     elif file_id:
         if not _is_safe_filename(file_id):
-            raise HTTPException(status_code=400, detail="Invalid file ID format.")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid file ID format.")
         cached_path = os.path.join(UPLOADS_DIR, file_id)
         if not os.path.exists(cached_path):
-            raise HTTPException(status_code=404, detail="Referenced upload was not found.")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Referenced upload was not found.")
         with open(cached_path, "rb") as f:
             pdf_bytes = f.read()
         orig_name = file_id
         _cleanup_ephemeral_upload(cached_path)
     else:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Either a PDF file or a valid file_id must be provided.",
         )
 
@@ -337,7 +339,7 @@ async def protect_pdf(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded PDF is empty.")
     if len(pdf_bytes) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
             detail=f"PDF exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
         )
 
@@ -363,10 +365,12 @@ async def protect_pdf(
 
     # If purpose was specified and decisions_dict is empty, resolve with purpose engine
     if purpose and not decisions_dict:
-        purpose_analysis = analyze_purpose(purpose, [
-            detect_pii(d.get("value", ""))[0] if detect_pii(d.get("value", "")) else None
-            for d in detected_list
-        ])
+        resolved_items: List[DetectedPIIItem] = []
+        for d in detected_list:
+            matches = detect_pii(d.get("value", ""))
+            if matches:
+                resolved_items.append(matches[0])
+        purpose_analysis = analyze_purpose(purpose, resolved_items)
         for r in purpose_analysis.recommendations:
             decisions_dict[r.type.lower()] = r.decision
 
@@ -377,7 +381,7 @@ async def protect_pdf(
         )
     except Exception as e:
         logger.error(f"PDF redaction failed: {e}")
-        raise HTTPException(status_code=500, detail=f"PDF redaction error: {str(e)}")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"PDF redaction error: {str(e)}")
 
     # 3. Save protected PDF
     out_path = save_redacted_pdf(redacted_bytes, orig_name)
@@ -453,15 +457,15 @@ async def protect_pdf(
     )
 
 
-@router.get("/download/{filename}")
+@router.get("/download/{filename}", status_code=status.HTTP_200_OK)
 async def download_file(filename: str):
     """Safely download a protected file with path-traversal protection."""
     if not _is_safe_filename(filename):
-        raise HTTPException(status_code=400, detail="Invalid filename format.")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid filename format.")
 
     file_path = os.path.join(PROTECTED_DIR, filename)
     if not os.path.isfile(file_path):
-        raise HTTPException(status_code=404, detail="File not found or expired.")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found or expired.")
 
     ext = os.path.splitext(filename)[1].lower()
     media_type = "application/octet-stream"

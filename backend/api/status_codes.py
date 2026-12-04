@@ -57,13 +57,13 @@ async def status_204_no_content():
 @router.get("/400", status_code=status.HTTP_400_BAD_REQUEST)
 @router.post("/400", status_code=status.HTTP_400_BAD_REQUEST)
 async def status_400_bad_request():
-    raise HTTPException(status_code=400, detail="Bad Request — Syntactically invalid payload.")
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Bad Request — Syntactically invalid payload.")
 
 
 @router.get("/401", status_code=status.HTTP_401_UNAUTHORIZED)
 async def status_401_unauthorized():
     raise HTTPException(
-        status_code=401,
+        status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Unauthorized — Authentication token missing or invalid.",
         headers={"WWW-Authenticate": "Bearer"},
     )
@@ -71,19 +71,25 @@ async def status_401_unauthorized():
 
 @router.get("/403", status_code=status.HTTP_403_FORBIDDEN)
 async def status_403_forbidden():
-    raise HTTPException(status_code=403, detail="Forbidden — Access denied for current role.")
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden — Access denied for current role.")
 
 
 @router.get("/404", status_code=status.HTTP_404_NOT_FOUND)
 async def status_404_not_found():
-    raise HTTPException(status_code=404, detail="Not Found — Requested resource does not exist.")
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found — Requested resource does not exist.")
 
 
 @router.post("/422", status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422))
 async def status_422_unprocessable():
-    raise HTTPException(status_code=422, detail="Unprocessable Entity — Semantic validation failure.")
+    raise HTTPException(
+        status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+        detail="Unprocessable Entity — Semantic validation failure.",
+    )
 
 
 @router.get("/500", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 async def status_500_server_error():
-    raise HTTPException(status_code=500, detail="Internal Server Error — Demonstration unhandled server exception.")
+    raise HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail="Internal Server Error — Demonstration unhandled server exception.",
+    )

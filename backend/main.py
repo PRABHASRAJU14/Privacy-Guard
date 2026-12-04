@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.exceptions import RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from contextlib import asynccontextmanager
 from backend.api.scan import router as scan_router
@@ -16,6 +17,7 @@ from backend.api.scan_file import router as scan_file_router
 from backend.api.protect_file import router as protect_file_router
 from backend.api.history import router as history_router
 from backend.api.ai import router as ai_router
+from backend.api.auth import router as auth_router
 from backend.api.scans_restful import router as scans_restful_router
 from backend.api.status_codes import router as status_codes_router
 from backend.services.ocr import get_ocr_status
@@ -108,6 +110,7 @@ app.include_router(scan_file_router)
 app.include_router(protect_file_router)
 app.include_router(history_router)
 app.include_router(ai_router)
+app.include_router(auth_router)
 app.include_router(scans_restful_router)
 app.include_router(status_codes_router)
 
@@ -257,6 +260,21 @@ async def health_check():
         "version": "1.0.0",
         "ocr": ocr_info,
     }
+
+
+# Global error handler for HTTPException (400, 401, 403, 404, 409, 413, 415)
+@app.exception_handler(StarletteHTTPException)
+async def http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """Consistent structured JSON error response preserving RFC 9110 HTTP status codes and headers."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        headers=getattr(exc, "headers", None) or {},
+        content={
+            "success": False,
+            "status": exc.status_code,
+            "error": exc.detail,
+        },
+    )
 
 
 # Global error handler for request validation failures

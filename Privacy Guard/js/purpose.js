@@ -514,6 +514,9 @@ async function selectPurpose(
                 renderRecommendation(policy);
                 savePurposeData(purpose, policy);
             }
+        } else {
+            const errBody = await resp.json().catch(() => ({}));
+            console.warn(`Purpose API returned HTTP ${resp.status}:`, errBody.detail || errBody.error || resp.statusText);
         }
     } catch (apiErr) {
         console.warn("Backend purpose minimization unreachable, staying with local rules:", apiErr);

@@ -593,36 +593,25 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             // 1. GET /api/v1/scans -> 200 OK (List all scans)
             if (pathname === "/api/v1/scans" && req.method === "GET") {
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({
+                sendJson(res, 200, {
                     status: 200,
                     data: Array.from(scansStore.values()),
                     count: scansStore.size
-                }));
+                });
                 return;
             }
 
-            // 2. POST /api/v1/scans -> 201 Created with Location header (or 409 Conflict / 422 Unprocessable Entity)
+            // 2. POST /api/v1/scans -> 201 Created with Location header (or 409 Conflict / 422 Unprocessable Content)
             if (pathname === "/api/v1/scans" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (!body.text || typeof body.text !== "string" || !body.text.trim()) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Field 'text' is required and must be a non-empty string."
-                    }));
+                    sendError(res, 422, "Field 'text' is required and must be a non-empty string.");
                     return;
                 }
 
                 const newId = body.id ? String(body.id) : `scan-${Date.now()}`;
                 if (scansStore.has(newId)) {
-                    res.writeHead(409, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 409,
-                        error: "Conflict",
-                        message: `Scan resource '${newId}' already exists.`
-                    }));
+                    sendError(res, 409, `Scan resource '${newId}' already exists.`);
                     return;
                 }
 
@@ -652,39 +641,33 @@ const server = http.createServer((req, res) => {
             if (pathname.startsWith("/api/v1/scans/") && req.method === "GET") {
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (scansStore.has(id)) {
-                    res.writeHead(200, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 200, data: scansStore.get(id) }));
+                    sendJson(res, 200, { status: 200, data: scansStore.get(id) });
                 } else {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found", message: `Scan '${id}' does not exist.` }));
+                    sendError(res, 404, `Scan '${id}' does not exist.`);
                 }
                 return;
             }
 
-            // 4. PUT /api/v1/scans/:id -> 200 OK, 400 Bad Request, or 404 Not Found
+            // 4. PUT /api/v1/scans/:id -> 200 OK, 400 Bad Request, 422 Unprocessable Content, or 404 Not Found
             if (pathname.startsWith("/api/v1/scans/") && req.method === "PUT") {
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (!scansStore.has(id)) {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found" }));
+                    sendError(res, 404, `Scan '${id}' does not exist.`);
                     return;
                 }
                 const body = await readJsonBody(req);
                 if (!body || typeof body !== "object" || Object.keys(body).length === 0) {
-                    res.writeHead(400, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: "Update payload cannot be empty." }));
+                    sendError(res, 400, "Update payload cannot be empty.");
                     return;
                 }
                 if (body.risk_score !== undefined && (typeof body.risk_score !== "number" || body.risk_score < 0 || body.risk_score > 100)) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "risk_score must be a number between 0 and 100." }));
+                    sendError(res, 422, "risk_score must be a number between 0 and 100.");
                     return;
                 }
                 const existing = scansStore.get(id);
                 const updated = { ...existing, ...body, id: existing.id, updated_at: new Date().toISOString() };
                 scansStore.set(id, updated);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, message: "Resource updated", data: updated }));
+                sendJson(res, 200, { status: 200, message: "Resource updated", data: updated });
                 return;
             }
 
@@ -692,18 +675,15 @@ const server = http.createServer((req, res) => {
             if (pathname.startsWith("/api/v1/scans/") && req.method === "DELETE") {
                 const roleHeader = (req.headers["x-user-role"] || "").toLowerCase();
                 if (roleHeader === "guest") {
-                    res.writeHead(403, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 403, error: "Forbidden", message: "Guests cannot delete scan records." }));
+                    sendError(res, 403, "Guests cannot delete scan records.");
                     return;
                 }
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (scansStore.has(id)) {
                     scansStore.delete(id);
-                    res.writeHead(204); // 204 No Content (no body)
-                    res.end();
+                    sendNoContent(res);
                 } else {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found" }));
+                    sendError(res, 404, `Scan '${id}' does not exist.`);
                 }
                 return;
             }
@@ -792,18 +772,15 @@ const server = http.createServer((req, res) => {
                 const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
                 const verification = authSecurity.JWTService.verify(token);
                 if (!verification.valid) {
-                    res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
-                    res.end(JSON.stringify({ status: 401, error: "Unauthorized", message: verification.error }));
+                    sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
                     return;
                 }
                 const guard = authSecurity.rbacGuard(["admin", "compliance_officer"])(verification.payload);
                 if (!guard.authorized) {
-                    res.writeHead(403, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 403, error: "Forbidden", message: guard.error }));
+                    sendError(res, 403, guard.error || "Forbidden");
                     return;
                 }
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, exportedBy: verification.payload.username, scans: Array.from(scansStore.values()) }));
+                sendJson(res, 200, { status: 200, exportedBy: verification.payload.username, scans: Array.from(scansStore.values()) });
                 return;
             }
 
@@ -847,32 +824,26 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/auth/signup" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (!body.username || typeof body.username !== "string" || !body.password || typeof body.password !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Fields 'username' and 'password' are required." }));
+                    sendError(res, 422, "Fields 'username' and 'password' are required.");
                     return;
                 }
                 const username = body.username.trim();
                 const key = username.toLowerCase();
                 if (serverUsersStore.has(key)) {
-                    res.writeHead(409, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 409, error: "Conflict", message: `Account '${username}' already exists.` }));
+                    sendError(res, 409, `Account '${username}' already exists.`);
                     return;
                 }
                 const email = body.email || `${key}@privacyguard.local`;
                 serverUsersStore.set(key, { username, password: body.password, role: "user", email });
                 const token = authSecurity.JWTService.sign({ sub: username, username, role: "user" }, 3600);
-                res.writeHead(201, {
-                    "Content-Type": "application/json",
-                    "Location": `/api/users/${encodeURIComponent(username)}`
-                });
-                res.end(JSON.stringify({
+                sendCreated(res, `/api/users/${encodeURIComponent(username)}`, {
                     success: true,
                     status: 201,
                     message: "User account created successfully",
                     username,
                     email,
                     token
-                }));
+                });
                 return;
             }
 
@@ -881,36 +852,21 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             if (pathname === "/api/v1/mongo/audits" && req.method === "GET") {
                 const list = mongoAuditStore.find({});
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, count: list.length, data: list }));
+                sendJson(res, 200, { status: 200, count: list.length, data: list });
                 return;
             }
 
             if (pathname === "/api/v1/mongo/audits" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (!body.document_id || typeof body.document_id !== "string") {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: "Field 'document_id' is required and must be a string."
-                    }));
+                    sendError(res, 422, "Field 'document_id' is required and must be a string.");
                     return;
                 }
                 try {
                     const result = mongoAuditStore.create(body);
-                    res.writeHead(201, {
-                        "Content-Type": "application/json",
-                        "Location": `/api/v1/mongo/audits/${result.insertedId}`
-                    });
-                    res.end(JSON.stringify({ status: 201, data: result }));
+                    sendCreated(res, `/api/v1/mongo/audits/${result.insertedId}`, { status: 201, data: result });
                 } catch (validationErr) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 422,
-                        error: "Unprocessable Entity",
-                        message: validationErr.message
-                    }));
+                    sendError(res, 422, validationErr.message);
                 }
                 return;
             }
@@ -919,12 +875,10 @@ const server = http.createServer((req, res) => {
                 const auditId = pathname.replace("/api/v1/mongo/audits/", "");
                 const del = mongoAuditStore.deleteOne(auditId);
                 if (del.deletedCount === 0) {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found", message: `Audit '${auditId}' not found.` }));
+                    sendError(res, 404, `Audit '${auditId}' not found.`);
                     return;
                 }
-                res.writeHead(204);
-                res.end();
+                sendNoContent(res);
                 return;
             }
 
@@ -932,12 +886,10 @@ const server = http.createServer((req, res) => {
                 const auditId = pathname.replace("/api/v1/mongo/audits/", "");
                 const found = mongoAuditStore.findById(auditId);
                 if (!found) {
-                    res.writeHead(404, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 404, error: "Not Found", message: `Audit '${auditId}' not found.` }));
+                    sendError(res, 404, `Audit '${auditId}' not found.`);
                     return;
                 }
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ status: 200, data: found }));
+                sendJson(res, 200, { status: 200, data: found });
                 return;
             }
 
@@ -1380,7 +1332,7 @@ const server = http.createServer((req, res) => {
             }
 
             // 2. OAuth 2.0 / 3rd-Party Login (0.2 pts) — Google, GitHub, Apple, LinkedIn
-            if (pathname === "/api/auth/oauth/callback") {
+            if (pathname === "/api/auth/oauth/callback" && req.method === "GET") {
                 const code = parsedUrl.searchParams.get("code") || "mock_auth_code";
                 const state = parsedUrl.searchParams.get("state") || "";
                 const provider = parsedUrl.searchParams.get("provider") || (state.includes("github") ? "github" : state.includes("apple") ? "apple" : state.includes("linkedin") ? "linkedin" : "google");
@@ -1426,8 +1378,7 @@ const server = http.createServer((req, res) => {
             if (pathname.startsWith("/api/auth/oauth/") && req.method === "GET") {
                 const provider = pathname.replace("/api/auth/oauth/", "").toLowerCase();
                 if (!["google", "github", "apple", "linkedin"].includes(provider)) {
-                    res.writeHead(400, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: `Unsupported OAuth provider '${provider}'.` }));
+                    sendError(res, 400, `Unsupported OAuth provider '${provider}'.`);
                     return;
                 }
                 const oauthInfo = oauthManager.generateAuthorizationUrl(provider);
@@ -1436,8 +1387,7 @@ const server = http.createServer((req, res) => {
                     provider,
                     state: oauthInfo.state
                 });
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(oauthInfo));
+                sendJson(res, 200, oauthInfo);
                 return;
             }
 
@@ -1490,8 +1440,7 @@ const server = http.createServer((req, res) => {
                 const body = await readJsonBody(req);
                 const plan = body.plan || "pro";
                 if (!["free", "pro", "enterprise"].includes(plan)) {
-                    res.writeHead(422, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: `Unsupported billing plan '${plan}'.` }));
+                    sendError(res, 422, `Unsupported billing plan '${plan}'.`);
                     return;
                 }
                 const session = await paymentGateway.createCheckoutSession(body.userId || "usr-101", plan);
@@ -1513,8 +1462,7 @@ const server = http.createServer((req, res) => {
 
             // 3. Scheduled Jobs / Cron (0.3 pts)
             if (pathname === "/api/jobs" && req.method === "GET") {
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({ jobs: jobManager.listJobs() }));
+                sendJson(res, 200, { jobs: jobManager.listJobs() });
                 return;
             }
 
@@ -1538,36 +1486,22 @@ const server = http.createServer((req, res) => {
                 const allowedExts = [".pdf", ".png", ".jpg", ".jpeg", ".txt"];
                 const ext = path.extname(body.filename).toLowerCase();
                 if (!allowedExts.includes(ext)) {
-                    res.writeHead(415, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 415,
-                        error: "Unsupported Media Type",
-                        message: `Supported extensions: ${allowedExts.join(", ")}`
-                    }));
+                    sendError(res, 415, `Supported extensions: ${allowedExts.join(", ")}`);
                     return;
                 }
                 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
                 if (Buffer.byteLength(body.file_content, "utf8") > MAX_UPLOAD_BYTES) {
-                    res.writeHead(413, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({
-                        status: 413,
-                        error: "Payload Too Large",
-                        message: "Uploaded file exceeds 10 MB limit."
-                    }));
+                    sendError(res, 413, "Uploaded file exceeds 10 MB limit.");
                     return;
                 }
                 const uploadHash = crypto.createHash("sha256").update(body.file_content).digest("hex");
-                res.writeHead(201, {
-                    "Content-Type": "application/json",
-                    "Location": `/api/v1/uploads/${uploadHash.slice(0, 12)}`
-                });
-                res.end(JSON.stringify({
+                sendCreated(res, `/api/v1/uploads/${uploadHash.slice(0, 12)}`, {
                     status: 201,
                     success: true,
                     filename: body.filename,
                     sha256: uploadHash,
                     message: "File ingested and stored securely with privacy metadata."
-                }));
+                });
                 return;
             }
 
@@ -1600,8 +1534,7 @@ const server = http.createServer((req, res) => {
 
             // 6. WebSocket / Real-Time Communication Status & Diagnostics (0.5 pts • System & Integration)
             if (pathname === "/api/ws/status" && req.method === "GET") {
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(nativeWebSocketServer.getStatus()));
+                sendJson(res, 200, nativeWebSocketServer.getStatus());
                 return;
             }
 
@@ -1626,28 +1559,24 @@ const server = http.createServer((req, res) => {
                 const limitParam = parsedUrl.searchParams.get("limit");
                 const limit = limitParam !== null ? Number(limitParam) : 50;
                 if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
-                    res.writeHead(400, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: "Query parameter 'limit' must be an integer between 1 and 500." }));
+                    sendError(res, 400, "Query parameter 'limit' must be an integer between 1 and 500.");
                     return;
                 }
                 const logs = getLogs({ category, level, limit });
                 const stats = getLogStats();
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({
+                sendJson(res, 200, {
                     status: 200,
                     success: true,
                     count: logs.length,
                     stats: stats.categories,
                     data: logs
-                }));
+                });
                 return;
             }
 
             // 2. GET /api/v1/logs/stats -> Overall health and counts across all domain loggers
             if (pathname === "/api/v1/logs/stats" && req.method === "GET") {
-                const stats = getLogStats();
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(stats));
+                sendJson(res, 200, getLogStats());
                 return;
             }
 
@@ -1685,6 +1614,7 @@ const server = http.createServer((req, res) => {
                 "/api/v1/logs/stream": "GET",
                 "/api/auth/signin": "POST",
                 "/api/auth/signup": "POST",
+                "/api/auth/oauth/callback": "GET",
                 "/api/auth/jwt/sign": "POST",
                 "/api/auth/jwt/verify": "POST",
                 "/api/auth/hash": "POST",
@@ -1698,10 +1628,22 @@ const server = http.createServer((req, res) => {
                 "/api/ai/eval": "GET",
                 "/api/ai/stream": "GET",
                 "/api/ai/rag": "POST",
-                "/api/ai/cost": "GET"
+                "/api/ai/cost": "GET",
+                "/ssr": "GET",
+                "/ssr/dashboard": "GET",
+                "/ssr/report": "GET",
+                "/render": "GET"
             };
             if (ALLOWED_METHODS_BY_ROUTE[pathname]) {
                 sendMethodNotAllowed(res, req.method, pathname, ALLOWED_METHODS_BY_ROUTE[pathname]);
+                return;
+            }
+            if (pathname.startsWith("/api/auth/oauth/") && pathname.length > "/api/auth/oauth/".length) {
+                sendMethodNotAllowed(res, req.method, pathname, ["GET"]);
+                return;
+            }
+            if (pathname.startsWith("/ssr/report/") || pathname.startsWith("/ssr/compliance/") || pathname.startsWith("/ssr/scan/")) {
+                sendMethodNotAllowed(res, req.method, pathname, ["GET"]);
                 return;
             }
             if (pathname.startsWith("/api/v1/scans/") && pathname.length > "/api/v1/scans/".length) {

@@ -131,7 +131,9 @@ def extract_text_and_boxes(image: Image.Image) -> Dict[str, Any]:
 
     # Correct EXIF rotation (critical for camera photos / phone screenshots in JPG)
     try:
-        image = ImageOps.exif_transpose(image)
+        transposed = ImageOps.exif_transpose(image)
+        if transposed is not None:
+            image = transposed
     except Exception:
         pass
 

@@ -5,8 +5,8 @@ Includes:
 2. NoSQL (MongoDB) Schema Modeling: Embedding vs Referencing Relationships (0.2 pts)
 """
 from typing import List, Optional, Literal, Dict, Any
-from datetime import datetime
-from pydantic import BaseModel, Field
+from datetime import datetime, timezone
+from pydantic import BaseModel, Field, ConfigDict
 
 # Core API schemas
 from backend.schemas.scan import (
@@ -68,7 +68,7 @@ class ReceiptEmbedded(BaseModel):
     receipt_hash: str = Field(..., description="SHA-256 tamper-evident digest")
     signature_algorithm: str = Field(default="HMAC-SHA256")
     verified: bool = Field(default=True)
-    generated_at: datetime = Field(default_factory=datetime.utcnow)
+    generated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class ScanAuditDocumentEmbedded(BaseModel):
@@ -85,7 +85,7 @@ class ScanAuditDocumentEmbedded(BaseModel):
     purpose: str = Field(..., description="Data processing purpose (e.g. expense_reimbursement)")
     overall_risk: int = Field(..., ge=0, le=100)
     risk_level: Literal["SAFE", "LOW", "MEDIUM", "HIGH", "CRITICAL"]
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     
     # 🌟 EMBEDDED RELATIONSHIPS (1:Few, stored inline in single BSON document)
     findings: List[FindingEmbedded] = Field(
@@ -97,8 +97,7 @@ class ScanAuditDocumentEmbedded(BaseModel):
         description="Embedded cryptographic proof sub-document"
     )
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 # --- 2. REFERENCED RELATIONSHIP MODELS (1-to-Many Unbounded, Decoupled Lifecycle) ---
@@ -110,10 +109,9 @@ class UserReference(BaseModel):
     username: str = Field(..., min_length=3)
     email: str = Field(..., description="User email address")
     department: str = Field(default="Compliance")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ScanDocumentReferenced(BaseModel):
@@ -135,10 +133,9 @@ class ScanDocumentReferenced(BaseModel):
     purpose: str
     risk_score: int
     risk_level: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 # --- 3. CANONICAL NOSQL CURRICULUM RELATIONSHIP MODELS (Kalvium Rubric Standard) ---
@@ -159,8 +156,7 @@ class UserEmbedded(BaseModel):
     address: AddressEmbedded
     phone_numbers: List[str] = Field(default_factory=list)
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class CommentEmbedded(BaseModel):
@@ -168,7 +164,7 @@ class CommentEmbedded(BaseModel):
     comment_id: str
     author: str
     text: str
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
 class PostEmbedded(BaseModel):
@@ -178,8 +174,7 @@ class PostEmbedded(BaseModel):
     content: str
     comments: List[CommentEmbedded] = Field(default_factory=list)
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class AuthorReferenced(BaseModel):
@@ -188,8 +183,7 @@ class AuthorReferenced(BaseModel):
     name: str
     bio: str
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class BookReferenced(BaseModel):
@@ -199,15 +193,14 @@ class BookReferenced(BaseModel):
     author_id: str = Field(..., description="Reference pointer to Author._id")
     isbn: str
 
-    class Config:
-        populate_by_name = True
+    model_config = ConfigDict(populate_by_name=True)
 
 
 # --- 4. RELATIONSHIP HELPER FUNCTIONS ---
 def demonstrate_embedding_relationship() -> Dict[str, Any]:
     """Demonstrates embedded document creation and validation."""
     doc = ScanAuditDocumentEmbedded(
-        _id="6739bc4f89d31a54b9821ef1",
+        id="6739bc4f89d31a54b9821ef1",
         scan_id="scan-001",
         purpose="expense_reimbursement",
         overall_risk=85,
@@ -235,13 +228,13 @@ def demonstrate_embedding_relationship() -> Dict[str, Any]:
 def demonstrate_referencing_relationship() -> Dict[str, Any]:
     """Demonstrates referenced document modeling with foreign ID pointer."""
     user = UserReference(
-        _id="usr-101",
+        id="usr-101",
         username="prabhas_raju",
         email="prabhas@privacyguard.local",
         department="Compliance"
     )
     scan = ScanDocumentReferenced(
-        _id="scn-901",
+        id="scn-901",
         scan_id="scan-901",
         user_id=user.id,
         purpose="expense_reimbursement",

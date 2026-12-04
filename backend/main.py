@@ -1,5 +1,6 @@
 """PrivacyGuard FastAPI Application Entrypoint."""
 import os
+from typing import Optional
 import logging
 from pathlib import Path
 from fastapi import FastAPI, Request, status, WebSocket, WebSocketDisconnect
@@ -19,7 +20,6 @@ from backend.api.history import router as history_router
 from backend.api.ai import router as ai_router
 from backend.api.auth import router as auth_router
 from backend.api.scans_restful import router as scans_restful_router
-from backend.api.status_codes import router as status_codes_router
 from backend.services.ocr import get_ocr_status
 from backend.database.database import init_db
 
@@ -50,7 +50,7 @@ except (ImportError, Exception):
         def __init__(self, directory: str):
             self.directory = Path(directory)
 
-        def TemplateResponse(self, request_or_name, name_or_context=None, context: dict = None, status_code: int = 200):
+        def TemplateResponse(self, request_or_name, name_or_context=None, context: Optional[dict] = None, status_code: int = 200):
             if isinstance(request_or_name, str):
                 template_name = request_or_name
                 ctx = name_or_context or {}
@@ -112,7 +112,6 @@ app.include_router(history_router)
 app.include_router(ai_router)
 app.include_router(auth_router)
 app.include_router(scans_restful_router)
-app.include_router(status_codes_router)
 
 # ============================================================================
 # REAL-TIME WEBSOCKET COMMUNICATION (0.5 pts • System & Integration)

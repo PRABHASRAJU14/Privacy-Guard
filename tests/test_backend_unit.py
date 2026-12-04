@@ -132,7 +132,7 @@ def test_nosql_embedding_vs_referencing_schemas():
 
     # Instantiate ScanAuditDocumentEmbedded directly
     scan_doc = ScanAuditDocumentEmbedded(
-        _id="65f1a2b3c4d5e6f7a8b9c0d1",
+        id="65f1a2b3c4d5e6f7a8b9c0d1",
         scan_id="scan-test-embedded-01",
         purpose="kyc_verification",
         overall_risk=80,
@@ -166,13 +166,13 @@ def test_nosql_embedding_vs_referencing_schemas():
 
     # Instantiate UserReference and ScanDocumentReferenced directly
     user = UserReference(
-        _id="usr-9999",
+        id="usr-9999",
         username="compliance_officer_1",
         email="compliance@privacyguard.local",
         department="Privacy & Legal"
     )
     ref_scan = ScanDocumentReferenced(
-        _id="scn-9999",
+        id="scn-9999",
         scan_id="scan-test-ref-01",
         user_id=user.id,
         purpose="expense_reimbursement",
@@ -183,7 +183,7 @@ def test_nosql_embedding_vs_referencing_schemas():
 
     # 3. Canonical Kalvium Schema Models (UserEmbedded/AddressEmbedded & BookReferenced/AuthorReferenced)
     user_emb = UserEmbedded(
-        _id="u1",
+        id="u1",
         name="Prabhas Raju",
         email="shanmukha.saiprabhas.s83@kalvium.community",
         address=AddressEmbedded(
@@ -195,8 +195,8 @@ def test_nosql_embedding_vs_referencing_schemas():
     )
     assert user_emb.address.city == "Bengaluru"
 
-    author = AuthorReferenced(_id="a1", name="Martin Kleppmann", bio="Designing Data-Intensive Applications")
-    book = BookReferenced(_id="b1", title="Designing Data-Intensive Applications", author_id=author.id, isbn="978-1449373320")
+    author = AuthorReferenced(id="a1", name="Martin Kleppmann", bio="Designing Data-Intensive Applications")
+    book = BookReferenced(id="b1", title="Designing Data-Intensive Applications", author_id=author.id, isbn="978-1449373320")
     assert book.author_id == author.id
 
     # 4. Summary Matrix
@@ -209,53 +209,27 @@ def test_nosql_embedding_vs_referencing_schemas():
 # 3. HTTP STATUS CODES USED CORRECTLY (0.2 pts • Backend & System Design)
 # ============================================================================
 def test_http_status_codes_used_correctly():
-    """Validates precise RFC 9110 HTTP status codes across the FastAPI backend."""
+    """Validates precise RFC 9110 HTTP status codes across real FastAPI backend endpoints."""
     client = TestClient(app)
 
-    # 200 OK — Successful retrieval
-    res_200 = client.get("/api/v1/status-codes/200")
-    assert res_200.status_code == 200
-    assert res_200.json()["status_code"] == 200
+    # 200 OK — Health & scan collection retrieval
+    res_health = client.get("/api/health")
+    assert res_health.status_code == 200
 
-    # 201 Created — Resource created with Location header
-    res_201 = client.post("/api/v1/status-codes/201", json={"input_type": "text", "purpose": "expense_reimbursement"})
-    assert res_201.status_code == 201
-    assert "location" in res_201.headers or "Location" in res_201.headers
-    assert res_201.json()["status_code"] == 201
+    res_list = client.get("/api/v1/scans")
+    assert res_list.status_code == 200
 
-    # 204 No Content — Successful deletion with empty response body
-    res_204 = client.delete("/api/v1/status-codes/204")
-    assert res_204.status_code == 204
-    assert res_204.text == ""
-
-    # 400 Bad Request — Malformed JSON or client error
-    res_400 = client.get("/api/v1/status-codes/400")
+    # 400 Bad Request — Malformed JSON body
+    res_400 = client.post("/api/scan/text", content="{bad-json", headers={"Content-Type": "application/json"})
     assert res_400.status_code == 400
-    assert "Bad Request" in res_400.json().get("detail", "")
 
-    # 401 Unauthorized — Missing authentication credentials
-    res_401 = client.get("/api/v1/status-codes/401")
-    assert res_401.status_code == 401
-    assert "Unauthorized" in res_401.json().get("detail", "")
-
-    # 403 Forbidden — Insufficient RBAC privileges
-    res_403 = client.get("/api/v1/status-codes/403")
-    assert res_403.status_code == 403
-    assert "Forbidden" in res_403.json().get("detail", "")
-
-    # 404 Not Found — Resource does not exist
-    res_404 = client.get("/api/v1/status-codes/404")
-    assert res_404.status_code == 404
-    assert "Not Found" in res_404.json().get("detail", "")
-
-    # 422 Unprocessable Content / Entity — Schema validation failure
-    res_422 = client.post("/api/v1/status-codes/422", json={"invalid_field": 123})
+    # 422 Unprocessable Content — Blank text validation failure
+    res_422 = client.post("/api/scan/text", json={"text": "   "})
     assert res_422.status_code == 422
 
-    # 500 Internal Server Error — Unexpected unhandled server exception
-    res_500 = client.get("/api/v1/status-codes/500")
-    assert res_500.status_code == 500
-    assert "Internal Server Error" in res_500.json().get("detail", "")
+    # 415 Unsupported Media Type — Invalid extension on document upload
+    res_415 = client.post("/api/scan/image", files={"file": ("malware.exe", b"abc", "application/octet-stream")})
+    assert res_415.status_code == 415
 
     # RESTful Scans CRUD Status Codes
     # POST /api/v1/scans -> 201 Created + Location header
@@ -264,9 +238,21 @@ def test_http_status_codes_used_correctly():
     created_id = create_res.json()["data"]["id"]
     assert create_res.headers.get("location") == f"/api/v1/scans/{created_id}"
 
+    # Duplicate ID -> 409 Conflict
+    dup_res = client.post("/api/v1/scans", json={"id": created_id, "text": "Aadhaar: 4567 8912 3451"})
+    assert dup_res.status_code == 409
+
     # GET /api/v1/scans/{id} -> 200 OK
     get_res = client.get(f"/api/v1/scans/{created_id}")
     assert get_res.status_code == 200
+
+    # Empty PUT -> 400 Bad Request
+    put_400 = client.put(f"/api/v1/scans/{created_id}", json={})
+    assert put_400.status_code == 400
+
+    # Guest DELETE -> 403 Forbidden
+    del_403 = client.delete(f"/api/v1/scans/{created_id}", headers={"x-user-role": "guest"})
+    assert del_403.status_code == 403
 
     # DELETE /api/v1/scans/{id} -> 204 No Content
     del_res = client.delete(f"/api/v1/scans/{created_id}")

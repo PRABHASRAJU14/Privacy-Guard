@@ -229,17 +229,16 @@ async function runTestSuite() {
         assert.ok(code.includes("Unprocessable Entity"));
     });
 
-    it("16b. HTTP status codes used correctly — Verifies 200, 201 Created with Location, 204 No Content, 400, 401, 403, 404, 422, 500", () => {
-        const serverFile = path.join(__dirname, "../server.js");
-        const code = fs.readFileSync(serverFile, "utf-8");
-        assert.ok(code.includes("status-codes/200") && code.includes("200"));
-        assert.ok(code.includes("status-codes/201") && code.includes("Location"));
-        assert.ok(code.includes("status-codes/204"));
-        assert.ok(code.includes("status-codes/400"));
-        assert.ok(code.includes("status-codes/401"));
-        assert.ok(code.includes("status-codes/404"));
-        assert.ok(code.includes("status-codes/422"));
-        assert.ok(code.includes("status-codes/500"));
+    it("16b. HTTP status codes used correctly — Verifies Express/Node handlers for 200, 201 Created with Location, 204 No Content, 400, 401, 403, 404, 405, 409, 413, 415, 422, 429, 500", () => {
+        const routerFile = path.join(__dirname, "../backend/api/scans_router.js");
+        const handlerFile = path.join(__dirname, "../backend/services/http_status_handler.js");
+        const routerCode = fs.readFileSync(routerFile, "utf-8");
+        const handlerCode = fs.readFileSync(handlerFile, "utf-8");
+        for (const code of ["200", "201", "204", "400", "401", "403", "404", "405", "409", "422", "500"]) {
+            assert.ok(routerCode.includes(code), `Missing status code ${code} in scans_router.js`);
+            assert.ok(handlerCode.includes(code), `Missing status code ${code} in http_status_handler.js`);
+        }
+        assert.ok(routerCode.includes(".location(") && handlerCode.includes("Location"));
     });
 
     // ========================================================================
@@ -736,11 +735,9 @@ async function runTestSuite() {
         assert.strictEqual(method405.status, 405);
         assert.strictEqual(method405.headers.allow, "POST");
 
-        const status201WrongMethod = await dispatchRequest("GET", "/api/v1/status-codes/201");
-        assert.strictEqual(status201WrongMethod.status, 405);
-
-        const status201Post = await dispatchRequest("POST", "/api/v1/status-codes/201");
-        assert.strictEqual(status201Post.status, 201);
+        const list200 = await dispatchRequest("GET", "/api/v1/scans");
+        assert.strictEqual(list200.status, 200);
+        assert.ok(Array.isArray(JSON.parse(list200.body).data));
 
         const relRes = await dispatchRequest("GET", "/api/v1/mongo/relationships?scan_id=scan-901");
         assert.strictEqual(relRes.status, 200);

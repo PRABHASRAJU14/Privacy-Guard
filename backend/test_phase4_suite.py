@@ -99,6 +99,7 @@ class TestPhase4Suite(unittest.TestCase):
             cursor.execute("SELECT * FROM scan_history WHERE id = ?", (scan_id,))
             row = cursor.fetchone()
             self.assertIsNotNone(row)
+            assert row is not None
             self.assertEqual(row["input_type"], "text")
             self.assertEqual(row["risk_before"], 75)
             self.assertEqual(row["detected_count"], 3)
@@ -130,6 +131,7 @@ class TestPhase4Suite(unittest.TestCase):
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM scan_history WHERE id = ?", (scan_id,))
             row = cursor.fetchone()
+            assert row is not None
             self.assertEqual(row["purpose"], "expense_reimbursement")
             self.assertEqual(row["risk_after"], 15)
             self.assertEqual(row["protected_count"], 3)
@@ -262,7 +264,9 @@ class TestPhase4Suite(unittest.TestCase):
             cursor.execute(
                 "SELECT COUNT(*) AS expected FROM scan_history WHERE detected_count > 0 AND protected_count > 0"
             )
-            expected = cursor.fetchone()["expected"]
+            exp_row = cursor.fetchone()
+            assert exp_row is not None
+            expected = exp_row["expected"]
             self.assertEqual(stats["leaks_averted"], expected)
 
     def test_09_risk_before_after_exposure_reduction(self):
@@ -336,6 +340,7 @@ class TestPhase4Suite(unittest.TestCase):
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM audit_events WHERE event_id = ?", (ev_id,))
             row = cursor.fetchone()
+            assert row is not None
             self.assertEqual(row["event_type"], "PURPOSE_SELECTED")
             self.assertEqual(row["purpose"], "expense_reimbursement")
             self.assertIn("recommended_keep", row["metadata_json"])

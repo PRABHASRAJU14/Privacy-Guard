@@ -51,6 +51,7 @@ async def evaluate_purpose_ai(payload: AIEvaluationRequest) -> AIPurposeEvaluati
 
 @router.get(
     "/prompt-template",
+    status_code=status.HTTP_200_OK,
     summary="Inspect prompt engineering system template and injection defenses",
 )
 async def get_prompt_template():

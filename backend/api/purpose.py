@@ -19,6 +19,11 @@ async def analyze_purpose_endpoint(payload: PurposeAnalyzeRequest) -> PurposeAna
     Returns tailored KEEP and PROTECT recommendations with deterministic explainability.
     """
     try:
+        if not payload.purpose or not payload.purpose.strip():
+            raise HTTPException(
+                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+                detail="Field 'purpose' must be a non-empty string.",
+            )
         logger.info(
             "Processing purpose analysis for purpose '%s' with %d detected items",
             payload.purpose,

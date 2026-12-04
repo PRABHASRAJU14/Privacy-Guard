@@ -22,13 +22,9 @@ async def scan_text(payload: TextScanRequest) -> TextScanResponse:
     try:
         raw_text = payload.text
         if not raw_text or not raw_text.strip():
-            # Gracefully return safe response for empty input
-            empty_risk = calculate_risk([])
-            return TextScanResponse(
-                success=True,
-                risk=empty_risk,
-                detected=[],
-                total_detected=0,
+            raise HTTPException(
+                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+                detail="Field 'text' must be a non-empty string.",
             )
 
         # Log metadata only - NEVER log raw content or PII

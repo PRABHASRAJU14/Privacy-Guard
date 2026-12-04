@@ -238,9 +238,23 @@ function applyMiddlewares(req, res, finalHandler) {
     next();
 }
 
+const HTTP_STATUS_LABELS = {
+    400: "Bad Request",
+    401: "Unauthorized",
+    403: "Forbidden",
+    404: "Not Found",
+    405: "Method Not Allowed",
+    409: "Conflict",
+    413: "Payload Too Large",
+    415: "Unsupported Media Type",
+    422: "Unprocessable Entity",
+    429: "Too Many Requests",
+    500: "Internal Server Error"
+};
+
 function errorHandlerMiddleware(err, req, res) {
     const statusCode = err && err.status ? err.status : 500;
-    const errorLabel = statusCode === 400 ? "Bad Request" : "Internal Server Error";
+    const errorLabel = HTTP_STATUS_LABELS[statusCode] || "Internal Server Error";
     if (statusCode >= 500) {
         console.error("[ServerError]", err);
     }
@@ -1052,11 +1066,19 @@ const server = http.createServer((req, res) => {
                 ];
 
                 if (req.method === "POST") {
-                    try {
-                        const body = await readJsonBody(req);
-                        if (body.purpose) purpose = body.purpose;
-                        if (Array.isArray(body.entities)) entities = body.entities;
-                    } catch (e) {}
+                    const body = await readJsonBody(req);
+                    if (body.purpose !== undefined && typeof body.purpose !== "string") {
+                        res.writeHead(422, { "Content-Type": "application/json" });
+                        res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'purpose' must be a string." }));
+                        return;
+                    }
+                    if (body.entities !== undefined && !Array.isArray(body.entities)) {
+                        res.writeHead(422, { "Content-Type": "application/json" });
+                        res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'entities' must be an array." }));
+                        return;
+                    }
+                    if (body.purpose) purpose = body.purpose;
+                    if (Array.isArray(body.entities)) entities = body.entities;
                 }
 
                 const promptData = promptEngine.buildPrompt(purpose, entities);
@@ -1155,12 +1177,12 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/scan/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
-                if (typeof data.text !== "string") {
+                if (typeof data.text !== "string" || !data.text.trim()) {
                     res.writeHead(422, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({
                         status: 422,
                         error: "Unprocessable Entity",
-                        message: "Field 'text' is required and must be a string."
+                        message: "Field 'text' is required and must be a non-empty string."
                     }));
                     return;
                 }
@@ -1209,12 +1231,12 @@ const server = http.createServer((req, res) => {
 
             if (pathname === "/api/protect/text" && req.method === "POST") {
                 const data = await readJsonBody(req);
-                if (typeof data.text !== "string") {
+                if (typeof data.text !== "string" || !data.text.trim()) {
                     res.writeHead(422, { "Content-Type": "application/json" });
                     res.end(JSON.stringify({
                         status: 422,
                         error: "Unprocessable Entity",
-                        message: "Field 'text' is required and must be a string."
+                        message: "Field 'text' is required and must be a non-empty string."
                     }));
                     return;
                 }
@@ -1240,6 +1262,11 @@ const server = http.createServer((req, res) => {
             // 1. Multi-Step Autonomous Agent & Function Calling (1.0 + 0.3 pts)
             if (pathname === "/api/ai/agent" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (body.text !== undefined && typeof body.text !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'text' must be a string." }));
+                    return;
+                }
                 const text = body.text || "Merchant: Uber India, Amount: ₹2,850, Bank: 4821 0098 7712";
                 const purpose = body.purpose || "expense_reimbursement";
                 const agentResult = await autonomousAgent.runAgentWorkflow(text, purpose);
@@ -1275,6 +1302,11 @@ const server = http.createServer((req, res) => {
             // 4. RAG — Vector Retrieval (0.5 pts)
             if (pathname === "/api/ai/rag" && req.method === "POST") {
                 const body = await readJsonBody(req);
+                if (body.query !== undefined && typeof body.query !== "string") {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: "Field 'query' must be a string." }));
+                    return;
+                }
                 const query = body.query || "expense reimbursement";
                 const hits = ragKnowledgeBase.retrieveRelevantPolicy(query, 2);
                 res.writeHead(200, { "Content-Type": "application/json" });
@@ -1550,7 +1582,13 @@ const server = http.createServer((req, res) => {
             if (pathname === "/api/v1/logs" && req.method === "GET") {
                 const category = parsedUrl.searchParams.get("category");
                 const level = parsedUrl.searchParams.get("level");
-                const limit = parseInt(parsedUrl.searchParams.get("limit") || "50", 10);
+                const limitParam = parsedUrl.searchParams.get("limit");
+                const limit = limitParam !== null ? Number(limitParam) : 50;
+                if (!Number.isInteger(limit) || limit < 1 || limit > 500) {
+                    res.writeHead(400, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: "Query parameter 'limit' must be an integer between 1 and 500." }));
+                    return;
+                }
                 const logs = getLogs({ category, level, limit });
                 const stats = getLogStats();
                 res.writeHead(200, { "Content-Type": "application/json" });

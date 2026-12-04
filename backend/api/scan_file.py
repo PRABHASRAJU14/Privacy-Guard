@@ -51,7 +51,7 @@ def _validate_file_upload(file: UploadFile, allowed_exts: set) -> Tuple[str, str
     return safe_name, ext
 
 
-@router.post("/image", response_model=ImageScanResponse)
+@router.post("/image", response_model=ImageScanResponse, status_code=status.HTTP_200_OK)
 async def scan_image(file: UploadFile = File(...)):
     """Scan an uploaded screenshot or image (PNG, JPG, JPEG) for PII using local OCR."""
     safe_name, ext = _validate_file_upload(file, ALLOWED_IMAGE_EXTS)
@@ -60,7 +60,7 @@ async def scan_image(file: UploadFile = File(...)):
     content = await file.read()
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
             detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB",
         )
     if len(content) == 0:
@@ -174,7 +174,7 @@ async def scan_image(file: UploadFile = File(...)):
     )
 
 
-@router.post("/pdf", response_model=PdfScanResponse)
+@router.post("/pdf", response_model=PdfScanResponse, status_code=status.HTTP_200_OK)
 async def scan_pdf(file: UploadFile = File(...)):
     """Scan an uploaded PDF document for PII using PyMuPDF."""
     safe_name, ext = _validate_file_upload(file, ALLOWED_PDF_EXTS)
@@ -183,7 +183,7 @@ async def scan_pdf(file: UploadFile = File(...)):
     content = await file.read()
     if len(content) > MAX_FILE_SIZE_BYTES:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=getattr(status, "HTTP_413_CONTENT_TOO_LARGE", 413),
             detail=f"File exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB",
         )
     if len(content) == 0:

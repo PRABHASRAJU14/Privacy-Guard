@@ -23,6 +23,11 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
     """
     try:
         raw_text = payload.text or ""
+        if not raw_text.strip():
+            raise HTTPException(
+                status_code=getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+                detail="Field 'text' must be a non-empty string.",
+            )
         detected = payload.detected or []
         decisions = payload.decisions or {}
         purpose = payload.purpose

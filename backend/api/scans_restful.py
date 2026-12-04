@@ -161,9 +161,14 @@ async def update_scan(scan_id: str, payload: ScanUpdatePayload):
     }
 
 
-@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a scan (204 No Content)")
-async def delete_scan(scan_id: str):
-    """Deletes an existing scan resource. Returns 204 No Content on success."""
+@router.delete("/{scan_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a scan (204 No Content, 403 Forbidden, or 404 Not Found)")
+async def delete_scan(scan_id: str, x_user_role: Optional[str] = Header(default=None)):
+    """Deletes an existing scan resource. Returns 204 No Content on success, 403 for guest role, 404 if missing."""
+    if x_user_role and x_user_role.lower() == "guest":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden — Guest users cannot delete scan resources."
+        )
     if scan_id not in _scans_db:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

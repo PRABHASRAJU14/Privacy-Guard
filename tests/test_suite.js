@@ -712,6 +712,26 @@ async function runTestSuite() {
         const mongo422 = await dispatchRequest("POST", "/api/v1/mongo/audits", {});
         assert.strictEqual(mongo422.status, 422);
 
+        const signin401 = await dispatchRequest("POST", "/api/auth/signin", { username: "prabhas", password: "wrong" });
+        assert.strictEqual(signin401.status, 401);
+
+        const signup409 = await dispatchRequest("POST", "/api/auth/signup", { username: "prabhas", password: "password123" });
+        assert.strictEqual(signup409.status, 409);
+
+        const signup201 = await dispatchRequest("POST", "/api/auth/signup", { username: "new_viva_user", password: "password123" });
+        assert.strictEqual(signup201.status, 201);
+        assert.ok(signup201.headers.location.includes("/api/users/new_viva_user"));
+
+        const oauth400 = await dispatchRequest("GET", "/api/auth/oauth/unknownprovider");
+        assert.strictEqual(oauth400.status, 400);
+
+        const billing422 = await dispatchRequest("POST", "/api/billing/checkout", { plan: "invalid_plan" });
+        assert.strictEqual(billing422.status, 422);
+
+        const billing201 = await dispatchRequest("POST", "/api/billing/checkout", { plan: "pro" });
+        assert.strictEqual(billing201.status, 201);
+        assert.ok(billing201.headers.location.startsWith("/api/billing/sessions/"));
+
         const relRes = await dispatchRequest("GET", "/api/v1/mongo/relationships?scan_id=scan-901");
         assert.strictEqual(relRes.status, 200);
         assert.strictEqual(JSON.parse(relRes.body).populated_reference.populatedUser.username, "prabhas_raju");

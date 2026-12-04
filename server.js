@@ -98,8 +98,12 @@ function maskSecret(val) {
     return val.slice(0, 3) + "..." + val.slice(-3);
 }
 
-// In-Memory RESTful Scans Database
+// In-Memory RESTful Scans Database & Registered Users Store
 const scansStore = new Map();
+const serverUsersStore = new Map([
+    ["prabhas", { username: "prabhas", password: "password123", role: "compliance_officer", email: "prabhas@privacyguard.local" }],
+    ["admin", { username: "admin", password: "admin", role: "admin", email: "admin@privacyguard.local" }]
+]);
 
 // Seed initial scan record
 scansStore.set("scan-001", {
@@ -772,7 +776,13 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const username = body.username.trim();
-                const role = username === "admin" ? "admin" : "user";
+                const storedUser = serverUsersStore.get(username.toLowerCase());
+                if (storedUser && storedUser.password !== body.password) {
+                    res.writeHead(401, { "Content-Type": "application/json", "WWW-Authenticate": "Bearer" });
+                    res.end(JSON.stringify({ status: 401, error: "Unauthorized", message: "Invalid username or password." }));
+                    return;
+                }
+                const role = storedUser ? storedUser.role : (username === "admin" ? "admin" : "user");
                 const token = authSecurity.JWTService.sign({ sub: username, username, role }, 3600);
                 res.writeHead(200, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({
@@ -780,7 +790,7 @@ const server = http.createServer((req, res) => {
                     status: 200,
                     message: `Welcome back, ${username}!`,
                     username,
-                    email: username.includes("@") ? username : `${username.toLowerCase().replace(/\s+/g, "")}@privacyguard.local`,
+                    email: storedUser ? storedUser.email : (username.includes("@") ? username : `${username.toLowerCase().replace(/\s+/g, "")}@privacyguard.local`),
                     token
                 }));
                 return;
@@ -794,7 +804,14 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const username = body.username.trim();
-                const email = body.email || `${username.toLowerCase()}@privacyguard.local`;
+                const key = username.toLowerCase();
+                if (serverUsersStore.has(key)) {
+                    res.writeHead(409, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 409, error: "Conflict", message: `Account '${username}' already exists.` }));
+                    return;
+                }
+                const email = body.email || `${key}@privacyguard.local`;
+                serverUsersStore.set(key, { username, password: body.password, role: "user", email });
                 const token = authSecurity.JWTService.sign({ sub: username, username, role: "user" }, 3600);
                 res.writeHead(201, {
                     "Content-Type": "application/json",
@@ -1306,17 +1323,20 @@ const server = http.createServer((req, res) => {
 
             if (pathname.startsWith("/api/auth/oauth/") && req.method === "GET") {
                 const provider = pathname.replace("/api/auth/oauth/", "").toLowerCase();
-                if (["google", "github", "apple", "linkedin"].includes(provider)) {
-                    const oauthInfo = oauthManager.generateAuthorizationUrl(provider);
-                    // Domain Logger for Auth OAuth Handshake matter
-                    authLogger.info("OAUTH_HANDSHAKE", `Generated OAuth 2.0 authorization URL for '${provider}' with anti-CSRF state token`, {
-                        provider,
-                        state: oauthInfo.state
-                    });
-                    res.writeHead(200, { "Content-Type": "application/json" });
-                    res.end(JSON.stringify(oauthInfo));
+                if (!["google", "github", "apple", "linkedin"].includes(provider)) {
+                    res.writeHead(400, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 400, error: "Bad Request", message: `Unsupported OAuth provider '${provider}'.` }));
                     return;
                 }
+                const oauthInfo = oauthManager.generateAuthorizationUrl(provider);
+                // Domain Logger for Auth OAuth Handshake matter
+                authLogger.info("OAUTH_HANDSHAKE", `Generated OAuth 2.0 authorization URL for '${provider}' with anti-CSRF state token`, {
+                    provider,
+                    state: oauthInfo.state
+                });
+                res.writeHead(200, { "Content-Type": "application/json" });
+                res.end(JSON.stringify(oauthInfo));
+                return;
             }
 
             // 3. Password Hashing (0.2 pts)
@@ -1363,9 +1383,18 @@ const server = http.createServer((req, res) => {
             // 2. Payment Gateway Integration (0.5 pts)
             if (pathname === "/api/billing/checkout" && req.method === "POST") {
                 const body = await readJsonBody(req);
-                const session = await paymentGateway.createCheckoutSession(body.userId || "usr-101", body.plan || "pro");
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(session));
+                const plan = body.plan || "pro";
+                if (!["free", "pro", "enterprise"].includes(plan)) {
+                    res.writeHead(422, { "Content-Type": "application/json" });
+                    res.end(JSON.stringify({ status: 422, error: "Unprocessable Entity", message: `Unsupported billing plan '${plan}'.` }));
+                    return;
+                }
+                const session = await paymentGateway.createCheckoutSession(body.userId || "usr-101", plan);
+                res.writeHead(201, {
+                    "Content-Type": "application/json",
+                    "Location": `/api/billing/sessions/${session.sessionId || "latest"}`
+                });
+                res.end(JSON.stringify({ status: 201, ...session }));
                 return;
             }
 

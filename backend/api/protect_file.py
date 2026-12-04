@@ -151,8 +151,13 @@ async def protect_image(
             detail="Either an image file or a valid file_id must be provided.",
         )
 
-    if not image_bytes or len(image_bytes) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(status_code=400, detail="Image is empty or exceeds size limit.")
+    if not image_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded image is empty.")
+    if len(image_bytes) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Image exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
+        )
 
     try:
         image = Image.open(io.BytesIO(image_bytes))
@@ -316,8 +321,13 @@ async def protect_pdf(
             detail="Either a PDF file or a valid file_id must be provided.",
         )
 
-    if not pdf_bytes or len(pdf_bytes) > MAX_FILE_SIZE_BYTES:
-        raise HTTPException(status_code=400, detail="PDF is empty or exceeds size limit.")
+    if not pdf_bytes:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Uploaded PDF is empty.")
+    if len(pdf_bytes) > MAX_FILE_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"PDF exceeds maximum allowed size of {MAX_FILE_SIZE_BYTES // (1024 * 1024)}MB.",
+        )
 
     # 1. Parse decisions and detected entities
     decisions_dict: Dict[str, str] = {}

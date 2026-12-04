@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, status
 from backend.schemas.protection import TextProtectRequest, TextProtectResponse, ProtectionReceipt
 from backend.services.text_redactor import redact_text
 from backend.services.risk_engine import calculate_risk
+from backend.services.ai_copilot import build_evaluation_prompt, evaluate_purpose_with_llm
 
 logger = logging.getLogger("privacyguard.protect")
 router = APIRouter(prefix="/api/protect", tags=["Protection & Redaction"])
@@ -70,6 +71,20 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
         # 3. Generate SHA-256 Protection Receipt for text
         receipt_hash = hashlib.sha256(protected_text.encode("utf-8")).hexdigest()
         receipt = ProtectionReceipt(algorithm="SHA-256", hash=receipt_hash)
+
+        # 3b. Purpose-aware Prompt Engineering rationale (safe entity types only, raw text never logged)
+        ai_policy_summary = None
+        if purpose and detected:
+            try:
+                entity_metadata = [
+                    {"type": item.type, "value": "[MASKED_FOR_PROMPT]", "label": item.label}
+                    for item in detected
+                ]
+                _ = build_evaluation_prompt(purpose, entity_metadata)
+                ai_eval = await evaluate_purpose_with_llm(purpose, entity_metadata)
+                ai_policy_summary = ai_eval.summary_explanation
+            except Exception as ai_err:
+                logger.warning("Prompt-engineered AI summary skipped: %s", type(ai_err).__name__)
 
         # 4. Record to Database (Safe metadata only)
         final_scan_id = scan_id
@@ -143,6 +158,7 @@ async def protect_text_endpoint(payload: TextProtectRequest) -> TextProtectRespo
             risk_after=risk_after,
             exposure_reduction=exposure_reduction,
             protection_receipt=receipt,
+            ai_policy_summary=ai_policy_summary,
         )
 
     except Exception as exc:

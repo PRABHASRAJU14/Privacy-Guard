@@ -117,7 +117,7 @@ async function runTestSuite() {
         assert.strictEqual(monitor.getSummary().totalRequests, 1);
     });
 
-    it("7b. Prompt engineering (0.2 pts • AI App Eng) — Role-delimited few-shot prompts with XML defense boundaries and schema enforcement", () => {
+    await itAsync("7b. Prompt engineering (0.2 pts • AI App Eng) — Role-delimited few-shot prompts with XML defense boundaries and schema enforcement", async () => {
         const engine = new aiSuite.PromptEngineeringEngine();
         const entities = [
             { type: "merchant", value: "Uber India" },
@@ -127,8 +127,9 @@ async function runTestSuite() {
         assert.ok(promptData.systemPrompt.includes("PrivacyGuard AI Compliance Officer"));
         assert.ok(promptData.fewShotExamples.length >= 1);
         assert.ok(promptData.userPrompt.includes("<untrusted_entities>"));
-        
-        const decision = engine.evaluateStructuredOutput("expense_reimbursement", entities);
+        assert.ok(Array.isArray(promptData.messages) && promptData.messages[0].role === "system");
+
+        const decision = await engine.evaluateWithLLM("expense_reimbursement", entities);
         assert.strictEqual(decision.total_keep, 1);
         assert.strictEqual(decision.total_protect, 1);
         assert.strictEqual(decision.decisions[0].decision, "KEEP");
@@ -324,14 +325,19 @@ async function runTestSuite() {
         assert.ok(code.includes("display: flex") || code.includes("display: grid"));
     });
 
-    it("24b. Client-side routing — Verifies React client-side routing, hashchange event handling, and single-page navigation without reloads", () => {
+    it("24b. Client-side routing — Verifies History API pushState/popstate, react-router-dom, and SPA views without full page reloads", () => {
         const reactAppFile = path.join(__dirname, "../Privacy Guard/html/react_app.html");
-        const code = fs.readFileSync(reactAppFile, "utf-8");
-        assert.ok(code.includes("window.location.hash"));
-        assert.ok(code.includes("hashchange"));
-        assert.ok(code.includes("#/scan"));
-        assert.ok(code.includes("#/purpose"));
-        assert.ok(code.includes("#/protect"));
+        const spaRouterFile = path.join(__dirname, "../Privacy Guard/js/spa_router.js");
+        const srcAppFile = path.join(__dirname, "../src/App.jsx");
+
+        const htmlCode = fs.readFileSync(reactAppFile, "utf-8");
+        const routerCode = fs.readFileSync(spaRouterFile, "utf-8");
+        const jsxCode = fs.readFileSync(srcAppFile, "utf-8");
+
+        assert.ok(routerCode.includes("pushState") && routerCode.includes("popstate"));
+        assert.ok(htmlCode.includes("/scan") && htmlCode.includes("/purpose") && htmlCode.includes("/protect"));
+        assert.ok(htmlCode.includes("ConfirmModal") && htmlCode.includes("ErrorBanner"));
+        assert.ok(jsxCode.includes("BrowserRouter") && jsxCode.includes("<Routes>") && jsxCode.includes("<Route"));
     });
 
     await itAsync("24c. JavaScript — async/await (0.1 pts • Frontend) — Non-blocking Promise.all concurrency with try/catch", async () => {
@@ -369,6 +375,14 @@ async function runTestSuite() {
         assert.strictEqual(order[1], "2. Microtask (Promise.then)");
         assert.strictEqual(order[2], "3. Microtask (queueMicrotask)");
         assert.strictEqual(order[3], "4. Macrotask (setTimeout 0ms)");
+
+        const auditFlow = await jsConcepts.scheduleAuditMicrotaskBeforeTimer("scan-el-1", "abcdef1234567890");
+        assert.ok(auditFlow.order[1].startsWith("microtask:promise_verify_hash"));
+        assert.ok(auditFlow.order[2].startsWith("microtask:audit_log_committed"));
+        assert.ok(auditFlow.order[3].startsWith("macrotask:ephemeral_buffer_purged"));
+
+        const frontendScheduler = fs.readFileSync(path.join(__dirname, "../Privacy Guard/js/event_loop_scheduler.js"), "utf-8");
+        assert.ok(frontendScheduler.includes("queueMicrotask") && frontendScheduler.includes("setTimeout"));
     });
 
     it("24f. JavaScript — Hoisting (0.1 pts • Frontend) — Function declaration hoisting, var undefined, let/const TDZ", () => {
@@ -376,6 +390,7 @@ async function runTestSuite() {
         assert.strictEqual(res.hoistedFunctionResult, "Function declaration was hoisted successfully!");
         assert.strictEqual(res.varBeforeAssignment, undefined);
         assert.strictEqual(res.varAfterAssignment, "PrivacyGuard-Secure-Value");
+        assert.ok(res.tdzError && res.tdzError.includes("ReferenceError"));
         assert.ok(res.tdzExplanation.includes("Temporal Dead Zone"));
     });
 
@@ -550,6 +565,125 @@ async function runTestSuite() {
         assert.ok(schemasInit.includes("FindingEmbedded"));
         assert.ok(schemasInit.includes("UserReference"));
         assert.ok(schemasInit.includes("ScanDocumentReferenced"));
+    });
+
+    it("42. Production Secret Fail-Fast Guard — Throws error if APP_SECRET_KEY missing in production", () => {
+        assert.throws(() => {
+            authSecurity.validateProductionSecrets({ NODE_ENV: "production" });
+        }, /FATAL SECURITY ERROR/);
+        assert.strictEqual(
+            authSecurity.validateProductionSecrets({ NODE_ENV: "production", APP_SECRET_KEY: "super_strong_production_secret_2026" }),
+            true
+        );
+    });
+
+    await itAsync("43. HTTP Server Request Dispatcher Integration — Verifies RFC 9110 status codes, SPA /app/purpose route, and Prompt Engineering endpoint", async () => {
+        const server = require("../server");
+        const { EventEmitter } = require("events");
+
+        function dispatchRequest(method, reqPath, body = null, headers = {}) {
+            return new Promise((resolve) => {
+                const req = new EventEmitter();
+                req.method = method;
+                req.url = reqPath;
+                req.headers = { host: "127.0.0.1:8000", "content-type": "application/json", ...headers };
+                req.socket = { remoteAddress: "127.0.0.1" };
+
+                const chunks = [];
+                const resHeaders = {};
+                const res = {
+                    statusCode: 200,
+                    headersSent: false,
+                    setHeader(k, v) { resHeaders[k.toLowerCase()] = v; },
+                    getHeader(k) { return resHeaders[k.toLowerCase()]; },
+                    writeHead(code, hdrs = {}) {
+                        this.statusCode = code;
+                        for (const [k, v] of Object.entries(hdrs)) {
+                            resHeaders[k.toLowerCase()] = v;
+                        }
+                        this.headersSent = true;
+                    },
+                    write(chunk) {
+                        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)));
+                    },
+                    end(chunk) {
+                        if (chunk !== undefined) this.write(chunk);
+                        resolve({
+                            status: this.statusCode,
+                            headers: resHeaders,
+                            body: Buffer.concat(chunks).toString("utf-8")
+                        });
+                    }
+                };
+
+                // Stream file responses use .pipe(res) which calls res.on / res.once / res.emit
+                const emitter = new EventEmitter();
+                Object.assign(res, {
+                    on: emitter.on.bind(emitter),
+                    once: emitter.once.bind(emitter),
+                    emit: emitter.emit.bind(emitter),
+                    removeListener: emitter.removeListener.bind(emitter)
+                });
+
+                server.emit("request", req, res);
+                process.nextTick(() => {
+                    if (body !== null) {
+                        req.emit("data", Buffer.from(typeof body === "string" ? body : JSON.stringify(body)));
+                    }
+                    req.emit("end");
+                });
+            });
+        }
+
+        // SPA client-side route fallback
+        const spaRes = await dispatchRequest("GET", "/app/purpose");
+        assert.strictEqual(spaRes.status, 200);
+        assert.ok(spaRes.body.includes("PrivacyGuard"));
+
+        // 422 Unprocessable Entity on invalid /api/scan/text payload
+        const scan422 = await dispatchRequest("POST", "/api/scan/text", {});
+        assert.strictEqual(scan422.status, 422);
+
+        // 400 Bad Request on malformed JSON
+        const badJson = await dispatchRequest("POST", "/api/scan/text", "{bad-json");
+        assert.strictEqual(badJson.status, 400);
+
+        // 415 Unsupported Media Type on /api/upload
+        const upload415 = await dispatchRequest("POST", "/api/upload", { filename: "malware.exe", file_content: "abc" });
+        assert.strictEqual(upload415.status, 415);
+
+        // 401 & 403 on RBAC protected export endpoint
+        const res401 = await dispatchRequest("GET", "/api/v1/admin/audit-export");
+        assert.strictEqual(res401.status, 401);
+
+        const userJwt = authSecurity.JWTService.sign({ username: "bob", role: "user" }, 300);
+        const res403 = await dispatchRequest("GET", "/api/v1/admin/audit-export", null, { authorization: `Bearer ${userJwt}` });
+        assert.strictEqual(res403.status, 403);
+
+        const adminJwt = authSecurity.JWTService.sign({ username: "alice", role: "admin" }, 300);
+        const res200 = await dispatchRequest("GET", "/api/v1/admin/audit-export", null, { authorization: `Bearer ${adminJwt}` });
+        assert.strictEqual(res200.status, 200);
+
+        // 201 Created + Location, 204 No Content, 404 Not Found
+        const createRes = await dispatchRequest("POST", "/api/v1/scans", { text: "PAN ABCDE1234F" });
+        assert.strictEqual(createRes.status, 201);
+        assert.ok(createRes.headers.location.startsWith("/api/v1/scans/"));
+        const createdId = JSON.parse(createRes.body).data.id;
+
+        const delRes = await dispatchRequest("DELETE", `/api/v1/scans/${createdId}`);
+        assert.strictEqual(delRes.status, 204);
+
+        const get404 = await dispatchRequest("GET", `/api/v1/scans/${createdId}`);
+        assert.strictEqual(get404.status, 404);
+
+        // Prompt engineering live endpoint
+        const copilotRes = await dispatchRequest("POST", "/api/ai/copilot", {
+            prompt: "Merchant Uber, Amount ₹2,850, Bank 4821 0098 7712",
+            purpose: "expense_reimbursement"
+        });
+        assert.strictEqual(copilotRes.status, 200);
+        const copilotJson = JSON.parse(copilotRes.body);
+        assert.ok(copilotJson.provenance.messages_count >= 4);
     });
 
     console.log("\n========================================================");

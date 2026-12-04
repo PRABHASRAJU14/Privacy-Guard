@@ -42,6 +42,16 @@ def _is_safe_filename(name: str) -> bool:
     return os.path.basename(name) == name
 
 
+def _cleanup_ephemeral_upload(file_path: Optional[str]) -> None:
+    """Delete ephemeral uploaded source file after processing to minimize container disk exposure."""
+    if file_path and os.path.exists(file_path):
+        try:
+            os.remove(file_path)
+            logger.info("Purged ephemeral upload file: %s", os.path.basename(file_path))
+        except OSError as exc:
+            logger.warning("Failed to remove ephemeral upload %s: %s", os.path.basename(file_path), exc)
+
+
 def _compute_risk_scores(detected_list: List[Any], decisions_dict: Dict[str, str]):
     """Deterministically calculate risk_before, risk_after, and exposure_reduction."""
     items_before = []
@@ -120,6 +130,7 @@ async def protect_image(
     # 1. Obtain image data
     image_bytes = None
     orig_name = "document.png"
+    cached_path = None
 
     if file:
         image_bytes = await file.read()
@@ -133,6 +144,7 @@ async def protect_image(
         with open(cached_path, "rb") as f:
             image_bytes = f.read()
         orig_name = file_id
+        _cleanup_ephemeral_upload(cached_path)
     else:
         raise HTTPException(
             status_code=400,
@@ -283,6 +295,7 @@ async def protect_pdf(
     """Redact sensitive PII from a PDF document permanently eradicating text streams."""
     pdf_bytes = None
     orig_name = "document.pdf"
+    cached_path = None
 
     if file:
         pdf_bytes = await file.read()
@@ -296,6 +309,7 @@ async def protect_pdf(
         with open(cached_path, "rb") as f:
             pdf_bytes = f.read()
         orig_name = file_id
+        _cleanup_ephemeral_upload(cached_path)
     else:
         raise HTTPException(
             status_code=400,

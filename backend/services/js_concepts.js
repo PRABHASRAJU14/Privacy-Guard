@@ -131,10 +131,46 @@ function testHoistingBehaviors() {
     hoistedVar = "PrivacyGuard-Secure-Value";
     results.varAfterAssignment = hoistedVar;
 
-    // 3. Let/Const TDZ check (safely captured)
+    // 3. Let/Const TDZ check (actually triggers and catches ReferenceError in isolated scope)
+    let tdzErrorMessage = null;
+    try {
+        (() => {
+            const readBeforeInit = tdzSecret; // Accessing let in Temporal Dead Zone throws ReferenceError
+            let tdzSecret = "PrivacyGuard-TDZ-Protected";
+            return readBeforeInit;
+        })();
+    } catch (tdzErr) {
+        tdzErrorMessage = `${tdzErr.name}: ${tdzErr.message}`;
+    }
+    results.tdzError = tdzErrorMessage;
     results.tdzExplanation = "let and const variables remain uninitialized in the Temporal Dead Zone until execution reaches their declaration.";
 
     return results;
+}
+
+/**
+ * Concrete PrivacyGuard Event Loop example:
+ * Commits tamper-evident audit metadata in a Microtask (`queueMicrotask`) so it is guaranteed
+ * to finalize before a Macrotask (`setTimeout`) clears ephemeral buffers or dispatches alerts.
+ */
+function scheduleAuditMicrotaskBeforeTimer(scanId, receiptHash) {
+    return new Promise((resolve) => {
+        const events = [];
+        events.push(`sync:redaction_complete:${scanId}`);
+
+        setTimeout(() => {
+            events.push(`macrotask:ephemeral_buffer_purged:${scanId}`);
+            resolve({ scanId, receiptHash, order: events });
+        }, 0);
+
+        Promise.resolve().then(() => {
+            events.push(`microtask:promise_verify_hash:${receiptHash.slice(0, 8)}`);
+        });
+
+        queueMicrotask(() => {
+            events.push(`microtask:audit_log_committed:${scanId}`);
+        });
+    });
 }
 
 // ============================================================================
@@ -206,6 +242,7 @@ module.exports = {
     createRateLimiter,
     createAuditLogger,
     runEventLoopDemonstration,
+    scheduleAuditMicrotaskBeforeTimer,
     testHoistingBehaviors,
     legacyCallbackScanner,
     promisify,

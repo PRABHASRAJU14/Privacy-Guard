@@ -12,7 +12,23 @@
 
 const crypto = require("crypto");
 
-const JWT_SECRET = process.env.APP_SECRET_KEY || "privacyguard_jwt_production_secret_key_2026";
+const DEFAULT_DEV_SECRET = "privacyguard_jwt_production_secret_key_2026";
+const JWT_SECRET = process.env.APP_SECRET_KEY || DEFAULT_DEV_SECRET;
+
+/**
+ * Fail-fast startup guard for production environments:
+ * Throws an error if APP_SECRET_KEY is missing or left as the insecure development fallback.
+ */
+function validateProductionSecrets(env = process.env) {
+    if (env.NODE_ENV === "production") {
+        if (!env.APP_SECRET_KEY || env.APP_SECRET_KEY === DEFAULT_DEV_SECRET || env.APP_SECRET_KEY.length < 16) {
+            throw new Error(
+                "FATAL SECURITY ERROR: APP_SECRET_KEY environment variable must be set (>= 16 chars) in production."
+            );
+        }
+    }
+    return true;
+}
 
 // ============================================================================
 // 1. INPUT SANITIZATION & INJECTION AWARENESS (0.2 pts)
@@ -360,6 +376,7 @@ function rbacGuard(allowedRoles) {
 }
 
 module.exports = {
+    validateProductionSecrets,
     InputSanitizer,
     PasswordHasher,
     JWTService,

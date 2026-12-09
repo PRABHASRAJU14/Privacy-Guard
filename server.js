@@ -54,25 +54,36 @@ const {
 } = require("./backend/services/logger_service");
 const { nativeWebSocketServer } = require("./backend/services/websocket_service");
 
-// Instantiate Singletons
-const autonomousAgent = new aiSuite.PrivacyGuardAutonomousAgent();
+// Instantiate Singletons (sharing ragKnowledgeBase & tokenMonitor across AI pipeline)
 const ragKnowledgeBase = new aiSuite.VectorKnowledgeBase();
 const tokenMonitor = new aiSuite.TokenCostMonitor();
-const promptEngine = new aiSuite.PromptEngineeringEngine();
+const promptEngine = new aiSuite.PromptEngineeringEngine({ costMonitor: tokenMonitor });
+const autonomousAgent = new aiSuite.PrivacyGuardAutonomousAgent({
+    rag: ragKnowledgeBase,
+    costMonitor: tokenMonitor,
+    promptEngine
+});
 const oauthManager = new authSecurity.OAuthManager();
 const advancedMongo = new AdvancedMongoAuditStore();
 const relationalSQL = new RelationalSQLStore();
 const redisCache = new systemIntegration.RedisCacheClient();
+const thirdPartyClient = new systemIntegration.ThirdPartyComplianceClient();
 const paymentGateway = new systemIntegration.PaymentGatewayService();
 const jobManager = new systemIntegration.ScheduledJobManager();
 const wsMockServer = new systemIntegration.MockWebSocketServer();
 
-// Register background cron job for GDPR data retention
+// Register background cron job for GDPR data retention & start unref'd scheduler
 jobManager.registerCronJob(
     "gdpr_data_minimization_purge",
     "0 0 * * *",
     async () => ({ purgedRecords: 14, spaceRecoveredBytes: 1048576, status: "CLEANUP_SUCCESS" })
 );
+jobManager.registerCronJob(
+    "daily_compliance_summary",
+    "*/15 * * * *",
+    async () => ({ totalScansAudited: scansStore.size, complianceStatus: "HEALTHY" })
+);
+jobManager.start(60000);
 
 // Load Environment Variables (.env)
 function loadEnv() {
@@ -107,11 +118,22 @@ function maskSecret(val) {
     return val.slice(0, 3) + "..." + val.slice(-3);
 }
 
-// In-Memory RESTful Scans Database & Registered Users Store
+// In-Memory RESTful Scans Database & Registered Users Store (Salted PBKDF2 Password Hashing)
 const scansStore = new Map();
+function createHashedUserRecord(username, plainPassword, role, email) {
+    const hashed = authSecurity.PasswordHasher.hash(plainPassword);
+    return {
+        username,
+        passwordSalt: hashed.salt,
+        passwordHash: hashed.hash,
+        passwordIterations: hashed.iterations,
+        role,
+        email
+    };
+}
 const serverUsersStore = new Map([
-    ["prabhas", { username: "prabhas", password: "password123", role: "compliance_officer", email: "prabhas@privacyguard.local" }],
-    ["admin", { username: "admin", password: "admin", role: "admin", email: "admin@privacyguard.local" }]
+    ["prabhas", createHashedUserRecord("prabhas", "password123", "compliance_officer", "prabhas@privacyguard.local")],
+    ["admin", createHashedUserRecord("admin", "admin", "admin", "admin@privacyguard.local")]
 ]);
 
 // Seed initial scan record
@@ -144,8 +166,9 @@ const MIME_TYPES = {
 // ============================================================================
 // 1. MIDDLEWARE PIPELINE
 // ============================================================================
-// Closure-based Rate Limiter Middleware
-const rateLimiter = jsConcepts.createRateLimiter(60, 60000); // 60 requests/min
+// Per-IP Sliding-Window Rate Limiter Middleware (120 requests / 60s)
+const RATE_LIMIT_MAX = 120;
+const rateLimiter = authSecurity.createRateLimiter(RATE_LIMIT_MAX, 60000);
 
 function securityHeadersMiddleware(req, res, next) {
     try {
@@ -200,20 +223,28 @@ function loggerMiddleware(req, res, next) {
 }
 
 function rateLimitMiddleware(req, res, next) {
-    const check = rateLimiter();
+    const clientIp = (req.headers["x-forwarded-for"] || req.socket.remoteAddress || "127.0.0.1").split(",")[0].trim();
+    const check = rateLimiter(clientIp);
+    try {
+        if (!res.headersSent) {
+            res.setHeader("X-RateLimit-Limit", String(RATE_LIMIT_MAX));
+            res.setHeader("X-RateLimit-Remaining", String(check.allowed ? check.remaining : 0));
+            res.setHeader("X-RateLimit-Reset", String(check.retryAfter || check.resetInSeconds || 60));
+        }
+    } catch (e) {}
     if (!check.allowed) {
-        const retryAfterSec = Math.max(1, Math.ceil(check.resetInMs / 1000));
+        const retryAfterSec = Math.max(1, check.retryAfter || 60);
         // Domain Logger for Security Threat matter: rate limit enforcement
-        securityLogger.warn("RATE_LIMIT_EXCEEDED", `Rate limit triggered for client. Throttled for ${check.resetInMs}ms`, {
-            ip: req.socket.remoteAddress || "127.0.0.1",
-            retryAfterMs: check.resetInMs
+        securityLogger.warn("RATE_LIMIT_EXCEEDED", `Rate limit triggered for ${clientIp}. Throttled for ${retryAfterSec}s`, {
+            ip: clientIp,
+            retryAfterSec
         });
         res.status(429).json(
             {
                 status: 429,
                 error: "Too Many Requests",
                 message: "Rate limit exceeded. Please try again shortly.",
-                retryAfterMs: check.resetInMs
+                retryAfterSeconds: retryAfterSec
             },
             { "Retry-After": String(retryAfterSec) }
         );
@@ -679,6 +710,18 @@ const server = http.createServer((req, res) => {
                     sendError(res, 403, "Guests cannot delete scan records.");
                     return;
                 }
+                const authHeader = req.headers.authorization || "";
+                if (authHeader.startsWith("Bearer ")) {
+                    const verification = authSecurity.JWTService.verify(authHeader.slice(7));
+                    if (!verification.valid) {
+                        sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
+                        return;
+                    }
+                    if (!authSecurity.checkRolePermission(verification.payload.role, "scan:delete")) {
+                        sendError(res, 403, `Forbidden: Role '${verification.payload.role}' lacks 'scan:delete' permission.`);
+                        return;
+                    }
+                }
                 const id = pathname.replace("/api/v1/scans/", "");
                 if (scansStore.has(id)) {
                     scansStore.delete(id);
@@ -710,13 +753,25 @@ const server = http.createServer((req, res) => {
             // ----------------------------------------------------------------
             // G. AUTHENTICATION ENDPOINTS (Sign In, Sign Up, Profile)
             // ----------------------------------------------------------------
+            if (pathname === "/api/auth/me" && req.method === "GET") {
+                const authHeader = req.headers.authorization || "";
+                const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+                const verification = authSecurity.JWTService.verify(token);
+                if (!verification.valid) {
+                    sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
+                    return;
+                }
+                sendJson(res, 200, { success: true, user: verification.payload });
+                return;
+            }
+
             if (pathname === "/api/auth/signin" && req.method === "POST") {
                 const body = await readJsonBody(req);
                 if (!body.username || typeof body.username !== "string" || !body.password || typeof body.password !== "string") {
                     sendError(res, 422, "Fields 'username' and 'password' are required.");
                     return;
                 }
-                const identifier = body.username.trim().toLowerCase();
+                const identifier = authSecurity.InputSanitizer.sanitizeHeaderValue(body.username).toLowerCase();
                 let storedUser = serverUsersStore.get(identifier);
                 if (!storedUser) {
                     for (const candidate of serverUsersStore.values()) {
@@ -726,19 +781,30 @@ const server = http.createServer((req, res) => {
                         }
                     }
                 }
-                if (!storedUser || storedUser.password !== body.password) {
+                const passwordValid = storedUser
+                    ? authSecurity.PasswordHasher.verify(
+                        body.password,
+                        storedUser.passwordSalt,
+                        storedUser.passwordHash,
+                        storedUser.passwordIterations
+                    )
+                    : false;
+                if (!storedUser || !passwordValid) {
+                    authLogger.warn("AUTH_SIGNIN_FAILED", `Failed sign-in attempt for '${identifier}'`);
                     sendError(res, 401, "Invalid username or password.", { "WWW-Authenticate": "Bearer" });
                     return;
                 }
                 const username = storedUser.username;
                 const role = storedUser.role || (username === "admin" ? "admin" : "user");
                 const token = authSecurity.JWTService.sign({ sub: username, username, role }, 3600);
+                authLogger.audit("AUTH_SIGNIN_SUCCESS", `Authenticated user '${username}' (Role: ${role})`, { username, role });
                 sendJson(res, 200, {
                     success: true,
                     status: 200,
                     message: `Welcome back, ${username}!`,
                     username,
                     email: storedUser.email,
+                    role,
                     token
                 });
                 return;
@@ -750,21 +816,31 @@ const server = http.createServer((req, res) => {
                     sendError(res, 422, "Fields 'username' and 'password' are required.");
                     return;
                 }
-                const username = body.username.trim();
+                const injectionCheck = authSecurity.InputSanitizer.detectInjectionAttempt(body.username);
+                if (!injectionCheck.safe) {
+                    securityLogger.warn("SIGNUP_INJECTION_BLOCKED", "Blocked suspicious username input", injectionCheck);
+                    sendError(res, 400, `Unsafe characters detected: ${injectionCheck.threats.join(", ")}`);
+                    return;
+                }
+                const username = authSecurity.InputSanitizer.sanitizeHTML(body.username.trim());
                 const key = username.toLowerCase();
                 if (serverUsersStore.has(key)) {
                     sendError(res, 409, `Account '${username}' already exists.`);
                     return;
                 }
-                const email = body.email || `${key}@privacyguard.local`;
-                serverUsersStore.set(key, { username, password: body.password, role: "user", email });
+                const email = body.email
+                    ? authSecurity.InputSanitizer.sanitizeHeaderValue(String(body.email).trim().toLowerCase())
+                    : `${key}@privacyguard.local`;
+                serverUsersStore.set(key, createHashedUserRecord(username, body.password, "user", email));
                 const token = authSecurity.JWTService.sign({ sub: username, username, role: "user" }, 3600);
+                authLogger.audit("AUTH_SIGNUP", `Created PBKDF2-hashed account for '${username}'`, { username, email });
                 sendCreated(res, `/api/users/${encodeURIComponent(username)}`, {
                     success: true,
                     status: 201,
                     message: "User account created successfully",
                     username,
                     email,
+                    role: "user",
                     token
                 });
                 return;
@@ -1046,15 +1122,21 @@ const server = http.createServer((req, res) => {
             }
 
             if (pathname === "/api/stats" && req.method === "GET") {
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify({
+                const cachedStats = await redisCache.get("system:stats");
+                if (cachedStats) {
+                    sendJson(res, 200, cachedStats, { "X-Cache": "HIT" });
+                    return;
+                }
+                const payload = {
                     success: true,
                     stats: {
                         total_scans: scansStore.size + 124,
                         leaks_averted: 58,
                         average_exposure_reduction: 76.5
                     }
-                }));
+                };
+                await redisCache.setEx("system:stats", 30, payload);
+                sendJson(res, 200, payload, { "X-Cache": "MISS" });
                 return;
             }
 
@@ -1093,14 +1175,22 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const purpose = data.purpose.trim();
-                const result = analyzePurpose(purpose, data.detected || []);
+                const detected = data.detected || [];
+                const cacheKey = `purpose:${purpose}:${crypto.createHash("sha256").update(JSON.stringify(detected)).digest("hex").slice(0, 16)}`;
+                const cached = await redisCache.get(cacheKey);
+                if (cached) {
+                    sendJson(res, 200, cached, { "X-Cache": "HIT" });
+                    return;
+                }
+                const result = analyzePurpose(purpose, detected);
+                await redisCache.setEx(cacheKey, 120, result);
                 // Domain Logger for Purpose Policy Minimization matter
                 securityLogger.info("PURPOSE_MINIMIZATION_ANALYSIS", `Evaluated policy '${purpose}': ${result.total_keep} items kept, ${result.total_protect} items flagged for protection`, {
                     purpose,
                     totalKeep: result.total_keep,
                     totalProtect: result.total_protect
                 });
-                sendJson(res, 200, result);
+                sendJson(res, 200, result, { "X-Cache": "MISS" });
                 return;
             }
 
@@ -1136,9 +1226,29 @@ const server = http.createServer((req, res) => {
             }
 
             // ----------------------------------------------------------------
-            // F. STATIC FILE SERVING & CLIENT-SIDE REACT APP
-            // F. ADVANCED AI APP ENG ENDPOINTS (Agent, Eval, RAG, Stream, Cost)
+            // F. ADVANCED AI APP ENG ENDPOINTS (Tools, Agent, Eval, RAG, Stream, Cost)
             // ----------------------------------------------------------------
+            // 0. Function Calling / Tool Use Schema & Execution (0.3 pts)
+            if (pathname === "/api/ai/tools" && req.method === "GET") {
+                sendJson(res, 200, { tools: aiSuite.PRIVACY_GUARD_TOOLS });
+                return;
+            }
+
+            if (pathname === "/api/ai/tools" && req.method === "POST") {
+                const body = await readJsonBody(req);
+                if (!body.name || typeof body.name !== "string") {
+                    sendError(res, 422, "Field 'name' is required and must match a declared tool.");
+                    return;
+                }
+                try {
+                    const output = aiSuite.ToolExecutor.dispatch(body.name, body.arguments || {}, { rag: ragKnowledgeBase });
+                    sendJson(res, 200, { success: true, tool: body.name, output });
+                } catch (toolErr) {
+                    sendError(res, 400, toolErr.message);
+                }
+                return;
+            }
+
             // 1. Multi-Step Autonomous Agent & Function Calling (1.0 + 0.3 pts)
             if (pathname === "/api/ai/agent" && req.method === "POST") {
                 const body = await readJsonBody(req);
@@ -1149,24 +1259,36 @@ const server = http.createServer((req, res) => {
                 const text = body.text || "Merchant: Uber India, Amount: ₹2,850, Bank: 4821 0098 7712";
                 const purpose = body.purpose || "expense_reimbursement";
                 const agentResult = await autonomousAgent.runAgentWorkflow(text, purpose);
+                aiLogger.audit("AGENT_WORKFLOW", `Multi-step ReAct agent completed for purpose '${purpose}'`, {
+                    steps: agentResult.agent_execution_trace.length,
+                    tokens: agentResult.token_and_cost.totalTokens
+                });
                 sendJson(res, 200, agentResult);
                 return;
             }
 
             // 2. LLM Eval Sets & Automated Benchmarking (0.5 pts)
             if (pathname === "/api/ai/eval" && req.method === "GET") {
-                sendJson(res, 200, aiSuite.runLLMEvalBenchmark());
+                const evalReport = await aiSuite.runLLMEvalBenchmark();
+                sendJson(res, 200, evalReport);
                 return;
             }
 
             // 3. Streaming Responses (0.3 pts)
-            if (pathname === "/api/ai/stream" && req.method === "GET") {
+            if (pathname === "/api/ai/stream" && (req.method === "GET" || req.method === "POST")) {
+                let text = parsedUrl.searchParams.get("text") || "Merchant: Uber India, Amount: ₹2,850, Bank: 4821 0098 7712";
+                let purpose = parsedUrl.searchParams.get("purpose") || "expense_reimbursement";
+                if (req.method === "POST") {
+                    const body = await readJsonBody(req);
+                    if (body.text) text = String(body.text);
+                    if (body.purpose) purpose = String(body.purpose);
+                }
                 res.writeHead(200, {
                     "Content-Type": "text/event-stream",
                     "Cache-Control": "no-cache",
                     "Connection": "keep-alive"
                 });
-                const generator = aiSuite.streamEvaluationChunks("Uber receipt", "expense_reimbursement");
+                const generator = aiSuite.streamEvaluationChunks(text, purpose, autonomousAgent);
                 for await (const chunk of generator) {
                     res.write(`data: ${JSON.stringify(chunk)}\n\n`);
                 }
@@ -1183,8 +1305,15 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const query = body.query || "expense reimbursement";
+                const cacheKey = `rag:${query.toLowerCase().trim()}`;
+                const cachedHits = await redisCache.get(cacheKey);
+                if (cachedHits) {
+                    sendJson(res, 200, { query, matches: cachedHits }, { "X-Cache": "HIT" });
+                    return;
+                }
                 const hits = ragKnowledgeBase.retrieveRelevantPolicy(query, 2);
-                sendJson(res, 200, { query, matches: hits });
+                await redisCache.setEx(cacheKey, 120, hits);
+                sendJson(res, 200, { query, matches: hits }, { "X-Cache": "MISS" });
                 return;
             }
 
@@ -1244,8 +1373,26 @@ const server = http.createServer((req, res) => {
                 const code = parsedUrl.searchParams.get("code") || "mock_auth_code";
                 const state = parsedUrl.searchParams.get("state") || "";
                 const provider = parsedUrl.searchParams.get("provider") || (state.includes("github") ? "github" : state.includes("apple") ? "apple" : state.includes("linkedin") ? "linkedin" : "google");
+
+                if (state) {
+                    const stateCheck = oauthManager.validateState(state);
+                    if (!stateCheck.valid) {
+                        authLogger.warn("OAUTH_CSRF_BLOCKED", `Rejected invalid OAuth state token for '${provider}'`, { provider });
+                        sendError(res, 400, stateCheck.error || "Invalid or expired anti-CSRF state token.");
+                        return;
+                    }
+                }
+
                 const profile = oauthManager.exchangeMockCode(provider, code);
-                
+                const jwtToken = authSecurity.JWTService.sign({
+                    sub: profile.providerUserId,
+                    username: profile.name,
+                    email: profile.email,
+                    provider,
+                    role: "user"
+                }, 3600);
+                profile.token = jwtToken;
+
                 // Domain Logger for Auth OAuth Callback matter
                 authLogger.audit("OAUTH_CALLBACK", `Processed OAuth 2.0 callback for provider '${provider}' -> User '${profile.name}'`, {
                     provider,
@@ -1259,7 +1406,7 @@ const server = http.createServer((req, res) => {
 <head><title>Authentication Complete</title></head>
 <body style="background:#0f172a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
     <div style="text-align:center;">
-        <h2 style="color:#10b981;">✓ Authenticated via ${provider.toUpperCase()}</h2>
+        <h2 style="color:#10b981;">✓ Authenticated via ${authSecurity.InputSanitizer.sanitizeHTML(provider.toUpperCase())}</h2>
         <p style="color:#94a3b8;">Finalizing session with PrivacyGuard...</p>
     </div>
     <script>
@@ -1267,8 +1414,9 @@ const server = http.createServer((req, res) => {
             if (window.opener) {
                 window.opener.postMessage({
                     type: "PG_OAUTH_SUCCESS",
-                    provider: "${provider}",
-                    user: ${JSON.stringify(profile)}
+                    provider: ${JSON.stringify(provider)},
+                    user: ${JSON.stringify(profile)},
+                    token: ${JSON.stringify(jwtToken)}
                 }, "*");
                 setTimeout(() => window.close(), 600);
             } else {
@@ -1323,23 +1471,54 @@ const server = http.createServer((req, res) => {
                 return;
             }
 
-            // 2. SQL Filtering, Grouping, Ordering (0.2 pts)
+            // 2. SQL Filtering, Grouping, Ordering (0.2 pts) & ACID Transactions (0.2 pts)
             if (pathname === "/api/sql/report" && req.method === "GET") {
                 const sqlReport = relationalSQL.runFilterOrderGroupQuery(30);
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(sqlReport));
+                sendJson(res, 200, sqlReport);
+                return;
+            }
+
+            if (pathname === "/api/sql/transaction" && req.method === "POST") {
+                const body = await readJsonBody(req);
+                const userId = Number(body.userId || 1);
+                const purposeId = Number(body.purposeId || 10);
+                const riskScore = Number(body.riskScore ?? 75);
+                const receiptHash = body.receiptHash || crypto.createHash("sha256").update(`txn-${Date.now()}`).digest("hex");
+                try {
+                    const result = relationalSQL.executeScanTransaction(userId, purposeId, riskScore, receiptHash, {
+                        simulateFailure: Boolean(body.simulateFailure)
+                    });
+                    databaseLogger.audit("SQL_TRANSACTION", `ACID transaction ${result.status} for user ${userId}`, result);
+                    sendJson(res, result.committed ? 200 : 409, result);
+                } catch (txnErr) {
+                    sendError(res, 404, txnErr.message);
+                }
                 return;
             }
 
             // ----------------------------------------------------------------
-            // I. ADVANCED SYSTEMS ENDPOINTS (Redis, Billing, Cron, SSR, Upload)
+            // I. ADVANCED SYSTEMS ENDPOINTS (Redis, 3rd-Party API, Billing, Cron, SSR, Upload)
             // ----------------------------------------------------------------
+            // 0. 3rd-Party Compliance Registry API Integration (0.3 pts)
+            if (pathname === "/api/integrations/compliance/dispatch" && req.method === "POST") {
+                const body = await readJsonBody(req);
+                if (!body.sha256 && !body.hash) {
+                    sendError(res, 422, "Field 'sha256' or 'hash' is required to register a compliance receipt.");
+                    return;
+                }
+                const result = await thirdPartyClient.dispatchComplianceNotification(body);
+                systemLogger.info("THIRD_PARTY_COMPLIANCE_DISPATCH", `Dispatched compliance receipt (${result.mode})`, {
+                    externalAuditId: result.externalAuditId
+                });
+                sendJson(res, 200, result);
+                return;
+            }
+
             // 1. Redis Caching (0.4 pts)
             if (pathname === "/api/cache/stats" && req.method === "GET") {
                 await redisCache.setEx("purpose:expense", 3600, { allowed: ["amount", "date"] });
                 await redisCache.get("purpose:expense");
-                res.writeHead(200, { "Content-Type": "application/json" });
-                res.end(JSON.stringify(redisCache.getStats()));
+                sendJson(res, 200, redisCache.getStats());
                 return;
             }
 
@@ -1370,7 +1549,32 @@ const server = http.createServer((req, res) => {
 
             // 3. Scheduled Jobs / Cron (0.3 pts)
             if (pathname === "/api/jobs" && req.method === "GET") {
-                sendJson(res, 200, { jobs: jobManager.listJobs() });
+                sendJson(res, 200, { jobs: jobManager.listJobs(), executionLogs: jobManager.executionLogs });
+                return;
+            }
+
+            if (pathname.startsWith("/api/jobs/") && pathname.endsWith("/trigger") && req.method === "POST") {
+                const authHeader = req.headers.authorization || "";
+                if (authHeader.startsWith("Bearer ")) {
+                    const verification = authSecurity.JWTService.verify(authHeader.slice(7));
+                    if (!verification.valid) {
+                        sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
+                        return;
+                    }
+                    const guard = authSecurity.rbacGuard(["admin", "compliance_officer"])(verification.payload);
+                    if (!guard.authorized) {
+                        sendError(res, 403, guard.error);
+                        return;
+                    }
+                }
+                const jobName = pathname.slice("/api/jobs/".length, -"/trigger".length);
+                try {
+                    const logEntry = await jobManager.triggerJob(jobName);
+                    systemLogger.info("CRON_JOB_EXECUTED", `Triggered scheduled job '${jobName}'`, logEntry);
+                    sendJson(res, 200, { success: true, execution: logEntry });
+                } catch (jobErr) {
+                    sendError(res, 404, jobErr.message);
+                }
                 return;
             }
 
@@ -1522,6 +1726,7 @@ const server = http.createServer((req, res) => {
                 "/api/v1/logs/stream": "GET",
                 "/api/auth/signin": "POST",
                 "/api/auth/signup": "POST",
+                "/api/auth/me": "GET",
                 "/api/auth/oauth/callback": "GET",
                 "/api/auth/jwt/sign": "POST",
                 "/api/auth/jwt/verify": "POST",
@@ -1529,12 +1734,16 @@ const server = http.createServer((req, res) => {
                 "/api/billing/checkout": "POST",
                 "/api/billing/webhook": "POST",
                 "/api/jobs": "GET",
+                "/api/sql/report": "GET",
+                "/api/sql/transaction": "POST",
+                "/api/integrations/compliance/dispatch": "POST",
                 "/api/ws/status": "GET",
                 "/api/ws/broadcast": "POST",
                 "/api/ai/copilot": "POST",
+                "/api/ai/tools": "GET, POST",
                 "/api/ai/agent": "POST",
                 "/api/ai/eval": "GET",
-                "/api/ai/stream": "GET",
+                "/api/ai/stream": "GET, POST",
                 "/api/ai/rag": "POST",
                 "/api/ai/cost": "GET",
                 "/ssr": "GET",

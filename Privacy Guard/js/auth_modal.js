@@ -86,33 +86,16 @@
         }
     };
 
-    // Local Account Registry (synced with localStorage & server)
-    const DEFAULT_ACCOUNTS = [
-        {
-            username: "prabhas",
-            name: "Prabhas Raju",
-            email: "shanmukha.saiprabhas.s83@kalvium.community",
-            password: "password123",
-            provider: "Local"
-        },
-        {
-            username: "admin",
-            name: "Administrator",
-            email: "admin@privacyguard.local",
-            password: "admin",
-            provider: "Local"
-        }
-    ];
-
+    // Local profile metadata cache (credentials are never stored in plaintext on client)
     function getAccounts() {
         try {
             const stored = localStorage.getItem("privacyguard_registered_accounts");
             if (stored) {
                 const parsed = JSON.parse(stored);
-                if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+                if (Array.isArray(parsed)) return parsed;
             }
         } catch (e) {}
-        return DEFAULT_ACCOUNTS;
+        return [];
     }
 
     function saveAccounts(accounts) {
@@ -453,102 +436,104 @@
                 showError("Passwords do not match! Please check and try again.");
                 return;
             }
-            if (!emailInput || !emailInput.includes("@")) {
+            if (!emailInput || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) {
                 showError("Please enter a valid e-mail address.");
                 return;
             }
 
-            // Check if username or email already exists
-            const existing = accounts.find(a => 
-                a.username.toLowerCase() === usernameInput.toLowerCase() || 
-                a.email.toLowerCase() === emailInput.toLowerCase()
-            );
-            if (existing) {
-                showError(`An account with username '${usernameInput}' or email already exists. Please Sign In.`);
-                return;
-            }
-
-            // Register new account dynamically
-            const newAccount = {
-                username: usernameInput,
-                name: usernameInput,
-                email: emailInput,
-                password: passwordInput,
-                provider: "Local"
-            };
-            accounts.push(newAccount);
-            saveAccounts(accounts);
-
             submitBtn.textContent = "Creating Account...";
             submitBtn.disabled = true;
 
-            // Notify server asynchronously
             try {
-                fetch("/api/auth/signup", {
+                const resp = await fetch("/api/auth/signup", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(newAccount)
-                }).catch(() => {});
-            } catch (e) {}
+                    body: JSON.stringify({
+                        username: usernameInput,
+                        password: passwordInput,
+                        email: emailInput
+                    })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Sign Up";
+                    showError(data.message || `Signup failed (HTTP ${resp.status})`);
+                    return;
+                }
 
-            setTimeout(() => {
-                onAuthSuccess(newAccount);
-            }, 300);
+                const newUser = {
+                    username: data.username || usernameInput,
+                    name: data.username || usernameInput,
+                    email: data.email || emailInput,
+                    role: data.role || "user",
+                    token: data.token,
+                    provider: "Local"
+                };
+                accounts.push({ username: newUser.username, email: newUser.email, provider: "Local" });
+                saveAccounts(accounts);
+                onAuthSuccess(newUser);
+            } catch (err) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Sign Up";
+                showError("Unable to reach authentication server. Please ensure the backend is running.");
+            }
 
         } else {
-            // Sign In
+            // Sign In via server PBKDF2 + JWT verification
             submitBtn.textContent = "Verifying...";
             submitBtn.disabled = true;
 
-            // Check against registered accounts (case-insensitive username or email)
-            const matched = accounts.find(a => 
-                (a.username.toLowerCase() === usernameInput.toLowerCase() || a.email.toLowerCase() === usernameInput.toLowerCase()) &&
-                a.password === passwordInput
-            );
+            try {
+                const resp = await fetch("/api/auth/signin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username: usernameInput, password: passwordInput })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "Sign In";
+                    showError(data.message || "Invalid username or password.");
+                    return;
+                }
 
-            if (matched) {
-                try {
-                    fetch("/api/auth/signin", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ username: usernameInput, password: passwordInput })
-                    }).catch(() => {});
-                } catch (e) {}
-
-                setTimeout(() => {
-                    onAuthSuccess(matched);
-                }, 250);
-            } else {
+                onAuthSuccess({
+                    username: data.username || usernameInput,
+                    name: data.username || usernameInput,
+                    email: data.email || usernameInput,
+                    role: data.role || "user",
+                    token: data.token,
+                    provider: "Local"
+                });
+            } catch (err) {
                 submitBtn.disabled = false;
                 submitBtn.textContent = "Sign In";
-
-                // Check if username exists but password was wrong
-                const userExists = accounts.some(a => 
-                    a.username.toLowerCase() === usernameInput.toLowerCase() || 
-                    a.email.toLowerCase() === usernameInput.toLowerCase()
-                );
-
-                if (userExists) {
-                    showError("Incorrect password. Please try again or click 'Forgot Password?'.");
-                } else {
-                    showError(`Account '${usernameInput}' not found. Click 'Sign Up' below to register this account!`);
-                }
+                showError("Authentication service unavailable. Please try again.");
             }
         }
     }
 
-    // Social Login Handler — Opens Real Portal and Interactive Flow
-    function handleSocialLogin(provider) {
+    // Social Login Handler — Fetches Server Anti-CSRF State & Opens Provider Portal
+    async function handleSocialLogin(provider) {
         const config = SOCIAL_PROVIDERS[provider];
         if (!config) return;
 
-        // 1. Open the Real Provider Portal in a dedicated OAuth popup
+        let targetUrl = config.authUrl || config.directUrl;
+        try {
+            const resp = await fetch(`/api/auth/oauth/${encodeURIComponent(provider.toLowerCase())}`);
+            if (resp.ok) {
+                const oauthData = await resp.json();
+                if (oauthData.authUrl) targetUrl = oauthData.authUrl;
+            }
+        } catch (e) {}
+
+        // 1. Open the Provider Portal in a dedicated OAuth popup
         try {
             const popupWidth = 540;
             const popupHeight = 650;
             const left = Math.max(0, (window.innerWidth - popupWidth) / 2);
             const top = 100;
-            const targetUrl = config.authUrl || config.directUrl;
             window.open(targetUrl, `pg_${provider.toLowerCase()}_oauth`, `width=${popupWidth},height=${popupHeight},top=${top},left=${left},status=yes,scrollbars=yes`);
         } catch (e) {
             console.warn("[PrivacyGuard] Popup blocked, using in-modal flow", e);

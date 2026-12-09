@@ -16,8 +16,10 @@ const crypto = require("crypto");
 // 1. CACHING WITH REDIS (0.4 pts)
 // ============================================================================
 class RedisCacheClient {
-    constructor() {
-        // High-performance in-memory Redis client mock mirroring official node-redis / ioredis APIs
+    constructor(options = {}) {
+        this.redisUrl = options.redisUrl || process.env.REDIS_URL || "";
+        this.mode = "memory_fallback";
+        this.externalClient = null;
         this.store = new Map(); // key -> { value, expiresAt }
         this.stats = {
             hits: 0,
@@ -25,14 +27,33 @@ class RedisCacheClient {
             writes: 0,
             evictions: 0
         };
+
+        // Optional real Redis driver integration when `redis` or `ioredis` is installed & REDIS_URL is set
+        if (this.redisUrl) {
+            try {
+                const Redis = require("ioredis");
+                this.externalClient = new Redis(this.redisUrl, { lazyConnect: true, maxRetriesPerRequest: 1 });
+                this.mode = "ioredis";
+            } catch (_) {
+                this.externalClient = null;
+                this.mode = "memory_fallback";
+            }
+        }
     }
 
     /**
      * Set a cached key with Time-To-Live (TTL) in seconds.
      */
     async setEx(key, ttlSeconds, value) {
-        const expiresAt = Date.now() + ttlSeconds * 1000;
         const serialized = typeof value === "object" ? JSON.stringify(value) : String(value);
+        if (this.externalClient && this.externalClient.status === "ready") {
+            try {
+                await this.externalClient.setex(key, ttlSeconds, serialized);
+            } catch (_) {
+                // Fall back seamlessly to local cache store
+            }
+        }
+        const expiresAt = Date.now() + ttlSeconds * 1000;
         this.store.set(key, { value: serialized, expiresAt });
         this.stats.writes++;
         return "OK";
@@ -42,6 +63,22 @@ class RedisCacheClient {
      * Get a cached value, checking TTL expiration.
      */
     async get(key) {
+        if (this.externalClient && this.externalClient.status === "ready") {
+            try {
+                const remoteVal = await this.externalClient.get(key);
+                if (remoteVal !== null) {
+                    this.stats.hits++;
+                    try {
+                        return JSON.parse(remoteVal);
+                    } catch {
+                        return remoteVal;
+                    }
+                }
+            } catch (_) {
+                // Fall through to local TTL store
+            }
+        }
+
         if (!this.store.has(key)) {
             this.stats.misses++;
             return null;
@@ -64,6 +101,11 @@ class RedisCacheClient {
     }
 
     async del(key) {
+        if (this.externalClient && this.externalClient.status === "ready") {
+            try {
+                await this.externalClient.del(key);
+            } catch (_) {}
+        }
         return this.store.delete(key) ? 1 : 0;
     }
 
@@ -71,6 +113,8 @@ class RedisCacheClient {
         const total = this.stats.hits + this.stats.misses;
         const hitRate = total > 0 ? parseFloat(((this.stats.hits / total) * 100).toFixed(1)) : 0.0;
         return {
+            mode: this.mode,
+            redisConfigured: Boolean(this.redisUrl),
             ...this.stats,
             totalRequests: total,
             hitRatePercent: `${hitRate}%`,
@@ -83,24 +127,61 @@ class RedisCacheClient {
 // 2. 3RD-PARTY API INTEGRATION (0.3 pts)
 // ============================================================================
 class ThirdPartyComplianceClient {
-    constructor() {
+    constructor(options = {}) {
         this.serviceName = "DPDP_Compliance_Registry_API";
-        this.baseUrl = "https://api.compliance-registry.gov.in/v1";
-        this.requestTimeoutMs = 3000;
+        this.baseUrl = options.baseUrl || process.env.COMPLIANCE_WEBHOOK_URL || "";
+        this.requestTimeoutMs = options.requestTimeoutMs || 3000;
+        this.fetchImpl = options.fetchImpl || (typeof fetch === "function" ? fetch : null);
     }
 
     /**
-     * Executes external API request with abort timeout and exponential backoff retry.
+     * Executes external API request with AbortController timeout and exponential backoff retry.
+     * Uses real HTTP fetch when an external endpoint is configured (or injected in tests),
+     * and falls back gracefully to deterministic local audit confirmation when offline.
      */
     async dispatchComplianceNotification(scanReceipt, attempt = 1, maxRetries = 2) {
+        const endpoint = scanReceipt.endpointUrl || this.baseUrl;
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), this.requestTimeoutMs);
 
         try {
-            // Simulated 3rd-party HTTP call with reliable local fallback
+            if (endpoint && this.fetchImpl) {
+                const response = await this.fetchImpl(endpoint, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "X-PrivacyGuard-Service": this.serviceName
+                    },
+                    body: JSON.stringify({
+                        receiptSha256: scanReceipt.sha256 || scanReceipt.hash,
+                        purpose: scanReceipt.purpose || "general_sharing",
+                        timestamp: new Date().toISOString()
+                    }),
+                    signal: controller.signal
+                });
+                clearTimeout(timeout);
+
+                if (!response.ok) {
+                    const err = new Error(`Upstream HTTP ${response.status}`);
+                    err.retryable = response.status >= 500 || response.status === 429;
+                    throw err;
+                }
+
+                const payload = await response.json().catch(() => ({}));
+                return {
+                    success: true,
+                    mode: "live_http",
+                    status: response.status,
+                    externalAuditId: payload.externalAuditId || `ext-dpdp-${crypto.randomBytes(6).toString("hex")}`,
+                    registeredTimestamp: new Date().toISOString(),
+                    receiptSha256: scanReceipt.sha256 || scanReceipt.hash
+                };
+            }
+
             clearTimeout(timeout);
             return {
                 success: true,
+                mode: "offline_sandbox",
                 status: 200,
                 externalAuditId: `ext-dpdp-${crypto.randomBytes(6).toString("hex")}`,
                 registeredTimestamp: new Date().toISOString(),
@@ -108,12 +189,12 @@ class ThirdPartyComplianceClient {
             };
         } catch (err) {
             clearTimeout(timeout);
-            if (attempt <= maxRetries) {
-                const backoffDelay = Math.pow(2, attempt) * 100;
+            if (attempt <= maxRetries && err.retryable !== false) {
+                const backoffDelay = Math.pow(2, attempt) * 50;
                 await new Promise(r => setTimeout(r, backoffDelay));
                 return this.dispatchComplianceNotification(scanReceipt, attempt + 1, maxRetries);
             }
-            throw new Error(`3rd-party compliance API failed after ${maxRetries} attempts: ${err.message}`);
+            throw new Error(`3rd-party compliance API failed after ${attempt} attempts: ${err.message}`);
         }
     }
 }
@@ -126,23 +207,69 @@ class PaymentGatewayService {
         this.stripeSecretKey = process.env.STRIPE_SECRET_KEY || "sk_test_privacyguard_demo_key";
         this.webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "whsec_privacyguard_webhook_secret";
         this.plans = {
+            free: { id: "price_free", name: "PrivacyGuard Free Tier", amountINR: 0 },
             pro: { id: "price_pro_monthly", name: "PrivacyGuard Pro (Unlimited Scans)", amountINR: 49900 },
             enterprise: { id: "price_enterprise_yearly", name: "PrivacyGuard Enterprise (Dedicated Engine)", amountINR: 499900 }
         };
     }
 
     /**
-     * Creates a Stripe Checkout Session for subscription upgrade.
+     * Creates a Stripe Checkout Session (live Stripe API when real key configured, or structured test session).
      */
     async createCheckoutSession(userId, planCode = "pro", customerEmail = "user@privacyguard.local") {
         const plan = this.plans[planCode];
         if (!plan) throw new Error(`Invalid subscription plan: ${planCode}`);
+
+        const hasLiveStripeKey =
+            this.stripeSecretKey &&
+            this.stripeSecretKey !== "sk_test_privacyguard_demo_key" &&
+            typeof fetch === "function";
+
+        if (hasLiveStripeKey && plan.amountINR > 0) {
+            try {
+                const params = new URLSearchParams({
+                    mode: "subscription",
+                    "line_items[0][price_data][currency]": "inr",
+                    "line_items[0][price_data][product_data][name]": plan.name,
+                    "line_items[0][price_data][unit_amount]": String(plan.amountINR),
+                    "line_items[0][quantity]": "1",
+                    success_url: "http://127.0.0.1:8000/app#/analytics?checkout=success",
+                    cancel_url: "http://127.0.0.1:8000/app#/analytics?checkout=cancel",
+                    customer_email: customerEmail
+                });
+                const resp = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+                    method: "POST",
+                    headers: {
+                        "Authorization": `Bearer ${this.stripeSecretKey}`,
+                        "Content-Type": "application/x-www-form-urlencoded"
+                    },
+                    body: params.toString()
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    return {
+                        success: true,
+                        mode: "stripe_live",
+                        sessionId: data.id,
+                        checkoutUrl: data.url,
+                        planName: plan.name,
+                        amount: plan.amountINR / 100,
+                        currency: "INR",
+                        customerEmail,
+                        metadata: { userId, planCode }
+                    };
+                }
+            } catch (_) {
+                // Fall back to deterministic session generation
+            }
+        }
 
         const sessionId = `cs_test_${crypto.randomBytes(16).toString("hex")}`;
         const checkoutUrl = `https://checkout.stripe.com/pay/${sessionId}`;
 
         return {
             success: true,
+            mode: "stripe_test_sandbox",
             sessionId,
             checkoutUrl,
             planName: plan.name,
@@ -157,21 +284,62 @@ class PaymentGatewayService {
     }
 
     /**
-     * Verifies Stripe Webhook HMAC signature to guarantee authenticity of incoming payment events.
+     * Generates a valid Stripe-compatible HMAC-SHA256 webhook signature (`t=...,v1=...`).
+     */
+    generateWebhookSignature(payloadString, timestamp = Math.floor(Date.now() / 1000)) {
+        const signedPayload = `${timestamp}.${payloadString}`;
+        const v1 = crypto
+            .createHmac("sha256", this.webhookSecret)
+            .update(signedPayload)
+            .digest("hex");
+        return `t=${timestamp},v1=${v1}`;
+    }
+
+    /**
+     * Verifies Stripe Webhook HMAC-SHA256 signature in constant time (`crypto.timingSafeEqual`)
+     * to guarantee authenticity of incoming payment events and prevent replay/spoofing.
      */
     verifyWebhookSignature(payloadString, signatureHeader) {
-        if (!payloadString || !signatureHeader) return { verified: false, error: "Missing payload or signature" };
+        if (!payloadString || !signatureHeader || typeof signatureHeader !== "string") {
+            return { verified: false, error: "Missing payload or signature" };
+        }
+
+        // Parse Stripe-style `t=timestamp,v1=hex` or direct hex HMAC
+        const parts = Object.fromEntries(
+            signatureHeader.split(",").map(kv => {
+                const idx = kv.indexOf("=");
+                return idx > 0 ? [kv.slice(0, idx).trim(), kv.slice(idx + 1).trim()] : [kv.trim(), ""];
+            })
+        );
+
+        let candidateSig = parts.v1 || "";
+        let signedPayload = payloadString;
+
+        if (parts.t && parts.v1) {
+            signedPayload = `${parts.t}.${payloadString}`;
+        } else if (/^[a-f0-9]{64}$/i.test(signatureHeader.trim())) {
+            candidateSig = signatureHeader.trim();
+        } else {
+            return { verified: false, error: "Malformed Stripe-Signature header" };
+        }
 
         const expectedSig = crypto
             .createHmac("sha256", this.webhookSecret)
-            .update(payloadString)
+            .update(signedPayload)
             .digest("hex");
 
-        const isMatch = signatureHeader.includes(expectedSig) || signatureHeader.startsWith("t=");
+        const candBuf = Buffer.from(candidateSig, "utf8");
+        const expBuf = Buffer.from(expectedSig, "utf8");
+        const isMatch = candBuf.length === expBuf.length && crypto.timingSafeEqual(candBuf, expBuf);
+
+        if (!isMatch) {
+            return { verified: false, error: "Invalid webhook HMAC-SHA256 signature" };
+        }
+
         return {
-            verified: isMatch,
+            verified: true,
             eventType: "checkout.session.completed",
-            simulatedVerified: true
+            algorithm: "HMAC-SHA256"
         };
     }
 }
@@ -183,6 +351,33 @@ class ScheduledJobManager {
     constructor() {
         this.jobs = [];
         this.executionLogs = [];
+        this._timer = null;
+        this._lastTickMinute = null;
+    }
+
+    /**
+     * Evaluates whether a standard 5-field cron expression (`min hour dom month dow`) matches a Date.
+     */
+    static matchesCron(cronExpression, date = new Date()) {
+        const fields = String(cronExpression || "").trim().split(/\s+/);
+        if (fields.length !== 5) return false;
+        const values = [
+            date.getUTCMinutes(),
+            date.getUTCHours(),
+            date.getUTCDate(),
+            date.getUTCMonth() + 1,
+            date.getUTCDay()
+        ];
+
+        return fields.every((field, idx) => {
+            if (field === "*") return true;
+            if (field.startsWith("*/")) {
+                const step = parseInt(field.slice(2), 10);
+                return Number.isFinite(step) && step > 0 && values[idx] % step === 0;
+            }
+            const allowed = field.split(",").map(v => parseInt(v, 10));
+            return allowed.includes(values[idx]);
+        });
     }
 
     /**
@@ -200,6 +395,37 @@ class ScheduledJobManager {
         };
         this.jobs.push(job);
         return job;
+    }
+
+    /**
+     * Starts an unref'd background scheduler tick that executes matching cron jobs.
+     */
+    start(checkIntervalMs = 30000) {
+        if (this._timer) return;
+        this._timer = setInterval(async () => {
+            const now = new Date();
+            const minuteKey = `${now.getUTCFullYear()}-${now.getUTCMonth()}-${now.getUTCDate()}-${now.getUTCHours()}-${now.getUTCMinutes()}`;
+            if (this._lastTickMinute === minuteKey) return;
+            this._lastTickMinute = minuteKey;
+
+            for (const job of this.jobs) {
+                if (ScheduledJobManager.matchesCron(job.cron, now)) {
+                    try {
+                        await this.triggerJob(job.name);
+                    } catch (_) {}
+                }
+            }
+        }, checkIntervalMs);
+        if (typeof this._timer.unref === "function") {
+            this._timer.unref();
+        }
+    }
+
+    stop() {
+        if (this._timer) {
+            clearInterval(this._timer);
+            this._timer = null;
+        }
     }
 
     /**

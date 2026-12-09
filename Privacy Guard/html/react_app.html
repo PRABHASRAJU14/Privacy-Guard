@@ -393,7 +393,10 @@
             const [decisions, setDecisions] = useState({});
             const [protectedResult, setProtectedResult] = useState(null);
             const [isScanning, setIsScanning] = useState(false);
+            const [isAnalyzingPurpose, setIsAnalyzingPurpose] = useState(false);
             const [isProtecting, setIsProtecting] = useState(false);
+            const [isStreamingAI, setIsStreamingAI] = useState(false);
+            const [streamedOutput, setStreamedOutput] = useState('');
             const [isConfirmModalOpen, setIsConfirmModalOpen] = useState(false);
             const [errorMessage, setErrorMessage] = useState(null);
             const [stats, setStats] = useState({ total_scans: 124, leaks_averted: 58, average_exposure_reduction: 76.5 });
@@ -480,9 +483,10 @@
                 }
             };
 
-            // PURPOSE & MINIMIZATION HANDLER
+            // PURPOSE & MINIMIZATION HANDLER (with Loading & Error UI States)
             const handleAnalyzePurpose = async (selectedPurpose) => {
                 setPurpose(selectedPurpose);
+                setIsAnalyzingPurpose(true);
                 setErrorMessage(null);
                 try {
                     const res = await fetch('/api/analyze/purpose', {
@@ -501,6 +505,47 @@
                     }
                 } catch (err) {
                     setErrorMessage(`Purpose evaluation failed: ${err.message}`);
+                } finally {
+                    setIsAnalyzingPurpose(false);
+                }
+            };
+
+            // AI STREAMING SSE HANDLER
+            const handleStreamAI = async () => {
+                setIsStreamingAI(true);
+                setStreamedOutput('');
+                setErrorMessage(null);
+                try {
+                    const res = await fetch('/api/ai/stream', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ text, purpose })
+                    });
+                    if (!res.ok) throw new Error(`Stream API returned HTTP ${res.status}`);
+                    const reader = res.body.getReader();
+                    const decoder = new TextDecoder();
+                    let buffer = '';
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        buffer += decoder.decode(value, { stream: true });
+                        const lines = buffer.split('\n\n');
+                        buffer = lines.pop() || '';
+                        for (const line of lines) {
+                            if (!line.startsWith('data: ')) continue;
+                            const payload = line.slice(6).trim();
+                            if (payload === '[DONE]') continue;
+                            try {
+                                const evt = JSON.parse(payload);
+                                if (evt.type === 'token') setStreamedOutput(prev => prev + evt.text);
+                                if (evt.type === 'final') setStreamedOutput(prev => prev + `\n\n[FINAL]: ${evt.text}`);
+                            } catch (_) {}
+                        }
+                    }
+                } catch (err) {
+                    setErrorMessage(`AI streaming failed: ${err.message}`);
+                } finally {
+                    setIsStreamingAI(false);
                 }
             };
 
@@ -572,10 +617,20 @@
                                 <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                                     {text.length} characters • 100% Client/Local Processing
                                 </span>
-                                <button className="btn-primary" onClick={handleScan} disabled={isScanning}>
-                                    {isScanning ? <><span className="pg-spinner"></span>Scanning...</> : 'Detect PII Entities →'}
-                                </button>
+                                <div style={{ display: 'flex', gap: '10px' }}>
+                                    <button className="nav-btn" onClick={handleStreamAI} disabled={isStreamingAI || isScanning}>
+                                        {isStreamingAI ? <><span className="pg-spinner"></span>Streaming AI...</> : '⚡ Stream AI Evaluation'}
+                                    </button>
+                                    <button className="btn-primary" onClick={handleScan} disabled={isScanning}>
+                                        {isScanning ? <><span className="pg-spinner"></span>Scanning...</> : 'Detect PII Entities →'}
+                                    </button>
+                                </div>
                             </CardFooter>
+                            {streamedOutput && (
+                                <div style={{ padding: '14px 20px', borderTop: '1px solid var(--border-dark)', background: '#090d16', fontFamily: 'JetBrains Mono, monospace', fontSize: '0.82rem', color: '#93c5fd', whiteSpace: 'pre-wrap' }}>
+                                    {streamedOutput}
+                                </div>
+                            )}
                         </Card>
                     )}
 
@@ -603,11 +658,17 @@
                                             key={p.id}
                                             className={`nav-btn ${purpose === p.id ? 'active' : ''}`}
                                             onClick={() => handleAnalyzePurpose(p.id)}
+                                            disabled={isAnalyzingPurpose}
                                         >
                                             {p.label}
                                         </button>
                                     ))}
                                 </div>
+                                {isAnalyzingPurpose && (
+                                    <div style={{ marginBottom: '12px', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                                        <span className="pg-spinner"></span>Evaluating minimization policy...
+                                    </div>
+                                )}
 
                                 <h4 style={{ margin: '16px 0 8px 0' }}>Detected Entities &amp; Retention Decisions:</h4>
                                 <div>

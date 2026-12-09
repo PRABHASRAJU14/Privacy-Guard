@@ -368,6 +368,42 @@ def test_server_side_rendering():
 
 
 # ============================================================================
+# 4b. AI APP ENG & SECURITY (TOOLS, AGENT, RAG, EVAL, STREAM, COST, OAUTH)
+# ============================================================================
+def test_ai_app_eng_and_security_endpoints():
+    """Validates Python FastAPI AI App Eng endpoints and PBKDF2/JWT/OAuth security."""
+    client = TestClient(app)
+
+    tools_res = client.get("/api/ai/tools")
+    assert tools_res.status_code == 200
+    assert len(tools_res.json()["tools"]) >= 4
+
+    agent_res = client.post("/api/ai/agent", json={"text": "Amount ₹2,850, Bank Account 482100987712", "purpose": "expense_reimbursement"})
+    assert agent_res.status_code == 200
+    assert "[REDACTED BANK_ACCOUNT]" in agent_res.json()["protected_text"]
+
+    eval_res = client.get("/api/ai/eval")
+    assert eval_res.status_code == 200
+    assert eval_res.json()["status"] == "BENCHMARK_PASSED"
+
+    rag_res = client.post("/api/ai/rag", json={"query": "bank verification"})
+    assert rag_res.status_code == 200
+    assert rag_res.json()["matches"][0]["purpose"] == "bank_verification"
+
+    cost_res = client.get("/api/ai/cost")
+    assert cost_res.status_code == 200
+    assert cost_res.json()["cumulative_tokens"] > 0
+
+    oauth_init = client.get("/api/auth/oauth/google")
+    assert oauth_init.status_code == 200
+    state = oauth_init.json()["state"]
+    assert client.get("/api/auth/oauth/callback?state=bad_state").status_code == 400
+    cb_ok = client.get(f"/api/auth/oauth/callback?state={state}&provider=google")
+    assert cb_ok.status_code == 200
+    assert "token" in cb_ok.json()
+
+
+# ============================================================================
 # 5. UNITTEST TESTCASE RUNNER (For python -m unittest discover tests)
 # ============================================================================
 class TestPrivacyGuardBackendUnit(unittest.TestCase):
@@ -400,6 +436,9 @@ class TestPrivacyGuardBackendUnit(unittest.TestCase):
     def test_ssr(self):
         test_server_side_rendering()
 
+    def test_ai_and_security(self):
+        test_ai_app_eng_and_security_endpoints()
+
 
 # ============================================================================
 # MAIN ENTRYPOINT
@@ -414,6 +453,7 @@ if __name__ == "__main__":
     test_nosql_embedding_vs_referencing_schemas()
     test_http_status_codes_used_correctly()
     test_server_side_rendering()
+    test_ai_app_eng_and_security_endpoints()
     print("=" * 64)
     print("🎉 ALL PYTHON BACKEND UNIT & INTEGRATION TESTS PASSED (100%)")
     print("=" * 64)

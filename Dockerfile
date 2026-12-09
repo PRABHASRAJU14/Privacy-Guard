@@ -29,8 +29,10 @@ COPY ["Privacy Guard", "./Privacy Guard"]
 COPY extension ./extension
 COPY tests ./tests
 
-# Pre-create runtime directories with correct permissions
-RUN mkdir -p logs backend/uploads backend/protected
+# Pre-create runtime directories and drop privileges to non-root `node` user
+RUN mkdir -p logs backend/uploads backend/protected && chown -R node:node /app
+
+USER node
 
 # Expose server port
 EXPOSE 8000

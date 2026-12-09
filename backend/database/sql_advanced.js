@@ -223,9 +223,9 @@ class RelationalSQLStore {
      * 1. Check & decrement user scan quota.
      * 2. Insert new scan record.
      * 3. Insert audit log receipt.
-     * If any step fails, entire transaction is ROLLED BACK, preserving consistency.
+     * If any step fails, entire transaction is ROLLED BACK atomically across all tables.
      */
-    executeScanTransaction(userId, purposeId, riskScore, receiptHash) {
+    executeScanTransaction(userId, purposeId, riskScore, receiptHash, options = {}) {
         const user = this.tables.users.find(u => u.id === userId);
         if (!user) {
             throw new Error("Transaction Rollback: User not found");
@@ -239,8 +239,11 @@ class RelationalSQLStore {
             };
         }
 
-        // --- BEGIN TRANSACTION ---
+        // --- BEGIN TRANSACTION (Snapshot all affected tables for atomic rollback) ---
         const quotaBefore = user.quota;
+        const scansLenBefore = this.tables.scans.length;
+        const auditLogsLenBefore = this.tables.audit_logs.length;
+
         try {
             // Step 1: Decrement quota
             user.quota -= 1;
@@ -257,6 +260,13 @@ class RelationalSQLStore {
                 created_at: new Date().toISOString()
             };
             this.tables.scans.push(newScan);
+
+            if (options.simulateFailure) {
+                throw new Error("Simulated constraint violation during audit log write");
+            }
+            if (!receiptHash || typeof receiptHash !== "string") {
+                throw new Error("receiptHash is required for compliance audit log");
+            }
 
             // Step 3: Insert audit log
             const newLogId = 1000 + this.tables.audit_logs.length + 1;
@@ -278,13 +288,48 @@ class RelationalSQLStore {
                 userQuotaRemaining: user.quota
             };
         } catch (err) {
-            // --- ROLLBACK ---
-            user.quota = quotaBefore; // Rollback quota change
+            // --- ROLLBACK ALL MUTATIONS ---
+            user.quota = quotaBefore;
+            this.tables.scans.length = scansLenBefore;
+            this.tables.audit_logs.length = auditLogsLenBefore;
             return {
                 status: "ROLLED_BACK",
                 committed: false,
                 error: err.message
             };
+        }
+    }
+
+    /**
+     * PostgreSQL `pg` Pool ACID Transaction pattern (`BEGIN` -> `COMMIT` / `ROLLBACK`).
+     */
+    async executePostgresTransaction(pgPool, { userId, purposeId, riskScore, receiptHash }) {
+        const client = await pgPool.connect();
+        try {
+            await client.query("BEGIN");
+            const quotaRes = await client.query(
+                "UPDATE users SET quota = quota - 1 WHERE id = $1 AND quota > 0 RETURNING quota",
+                [userId]
+            );
+            if (!quotaRes.rows || quotaRes.rows.length === 0) {
+                throw new Error("Insufficient quota or user not found");
+            }
+            const scanRes = await client.query(
+                "INSERT INTO scans (user_id, purpose_id, risk_score, status) VALUES ($1, $2, $3, 'COMPLETED') RETURNING id",
+                [userId, purposeId, riskScore]
+            );
+            const scanId = scanRes.rows[0].id;
+            await client.query(
+                "INSERT INTO audit_logs (scan_id, action, receipt_hash) VALUES ($1, 'PURPOSE_MINIMIZATION', $2)",
+                [scanId, receiptHash]
+            );
+            await client.query("COMMIT");
+            return { status: "COMMITTED", committed: true, scanId, quotaRemaining: quotaRes.rows[0].quota };
+        } catch (err) {
+            await client.query("ROLLBACK");
+            return { status: "ROLLED_BACK", committed: false, error: err.message };
+        } finally {
+            client.release();
         }
     }
 }

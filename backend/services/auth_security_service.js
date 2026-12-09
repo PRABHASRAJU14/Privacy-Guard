@@ -87,6 +87,27 @@ class InputSanitizer {
         if (!filepath || typeof filepath !== "string") return "";
         return filepath.replace(/(\.\.[\/\\])+/g, "").replace(/^[\\\/]+/, "");
     }
+
+    /**
+     * Prevents HTTP Header / CRLF Injection attacks.
+     */
+    static sanitizeHeaderValue(value) {
+        if (!value || typeof value !== "string") return "";
+        return value.replace(/[\r\n]+/g, " ").trim();
+    }
+
+    /**
+     * Inspects an input string for common injection signatures (XSS, SQLi, Path Traversal, CRLF).
+     */
+    static detectInjectionAttempt(input) {
+        if (!input || typeof input !== "string") return { safe: true, threats: [] };
+        const threats = [];
+        if (/<script\b|javascript:|on\w+\s*=/i.test(input)) threats.push("XSS");
+        if (/(\bUNION\b\s+\bSELECT\b|\bOR\b\s+['"]?\d+['"]?\s*=\s*['"]?\d+|--\s|;\s*DROP\s+TABLE)/i.test(input)) threats.push("SQL_INJECTION");
+        if (/(\.\.[\/\\])+/i.test(input)) threats.push("PATH_TRAVERSAL");
+        if (/[\r\n]/.test(input)) threats.push("CRLF_INJECTION");
+        return { safe: threats.length === 0, threats };
+    }
 }
 
 // ============================================================================
@@ -183,6 +204,16 @@ class JWTService {
         }
 
         const [encodedHeader, encodedPayload, signature] = parts;
+        let header;
+        try {
+            header = JSON.parse(this.base64UrlDecode(encodedHeader));
+        } catch (e) {
+            return { valid: false, error: "Malformed JWT header" };
+        }
+        if (!header || header.alg !== "HS256") {
+            return { valid: false, error: "Unsupported or insecure JWT algorithm" };
+        }
+
         const dataToSign = `${encodedHeader}.${encodedPayload}`;
 
         const expectedSignature = crypto

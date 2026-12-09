@@ -697,7 +697,14 @@ const server = http.createServer((req, res) => {
                     return;
                 }
                 const existing = scansStore.get(id);
-                const updated = { ...existing, ...body, id: existing.id, updated_at: new Date().toISOString() };
+                const allowedUpdates = {};
+                if (body.risk_score !== undefined) allowedUpdates.risk_score = body.risk_score;
+                if (typeof body.risk_level === "string") allowedUpdates.risk_level = authSecurity.InputSanitizer.sanitizeHTML(body.risk_level.trim());
+                if (typeof body.status === "string") allowedUpdates.status = authSecurity.InputSanitizer.sanitizeHTML(body.status.trim());
+                if (typeof body.purpose === "string") allowedUpdates.purpose = authSecurity.InputSanitizer.sanitizeHTML(body.purpose.trim());
+                if (typeof body.protected_count === "number") allowedUpdates.protected_count = body.protected_count;
+                if (typeof body.detected_count === "number") allowedUpdates.detected_count = body.detected_count;
+                const updated = { ...existing, ...allowedUpdates, id: existing.id, updated_at: new Date().toISOString() };
                 scansStore.set(id, updated);
                 sendJson(res, 200, { status: 200, message: "Resource updated", data: updated });
                 return;
@@ -856,11 +863,13 @@ const server = http.createServer((req, res) => {
             }
 
             if (pathname === "/api/v1/mongo/audits" && req.method === "POST") {
-                const body = await readJsonBody(req);
+                const rawBody = await readJsonBody(req);
+                const body = authSecurity.InputSanitizer.sanitizeMongoQuery(rawBody);
                 if (!body.document_id || typeof body.document_id !== "string") {
                     sendError(res, 422, "Field 'document_id' is required and must be a string.");
                     return;
                 }
+                body.document_id = authSecurity.InputSanitizer.sanitizeHTML(body.document_id);
                 try {
                     const result = mongoAuditStore.create(body);
                     sendCreated(res, `/api/v1/mongo/audits/${result.insertedId}`, { status: 201, data: result });
@@ -1383,7 +1392,7 @@ const server = http.createServer((req, res) => {
                     }
                 }
 
-                const profile = oauthManager.exchangeMockCode(provider, code);
+                const profile = await oauthManager.exchangeCode(provider, code);
                 const jwtToken = authSecurity.JWTService.sign({
                     sub: profile.providerUserId,
                     username: profile.name,
@@ -1485,11 +1494,25 @@ const server = http.createServer((req, res) => {
                 const riskScore = Number(body.riskScore ?? 75);
                 const receiptHash = body.receiptHash || crypto.createHash("sha256").update(`txn-${Date.now()}`).digest("hex");
                 try {
+                    const pgPool = relationalSQL.getPostgresPool();
+                    if (pgPool) {
+                        await relationalSQL.ensurePostgresSchema(pgPool);
+                        const pgResult = await relationalSQL.executePostgresTransaction(pgPool, {
+                            userId,
+                            purposeId,
+                            riskScore,
+                            receiptHash,
+                            simulateFailure: Boolean(body.simulateFailure)
+                        });
+                        databaseLogger.audit("SQL_TRANSACTION", `PostgreSQL ACID transaction ${pgResult.status} for user ${userId}`, pgResult);
+                        sendJson(res, pgResult.committed ? 200 : 409, { engine: "postgres", ...pgResult });
+                        return;
+                    }
                     const result = relationalSQL.executeScanTransaction(userId, purposeId, riskScore, receiptHash, {
                         simulateFailure: Boolean(body.simulateFailure)
                     });
                     databaseLogger.audit("SQL_TRANSACTION", `ACID transaction ${result.status} for user ${userId}`, result);
-                    sendJson(res, result.committed ? 200 : 409, result);
+                    sendJson(res, result.committed ? 200 : 409, { engine: "in_memory_acid_fallback", ...result });
                 } catch (txnErr) {
                     sendError(res, 404, txnErr.message);
                 }
@@ -1555,17 +1578,16 @@ const server = http.createServer((req, res) => {
 
             if (pathname.startsWith("/api/jobs/") && pathname.endsWith("/trigger") && req.method === "POST") {
                 const authHeader = req.headers.authorization || "";
-                if (authHeader.startsWith("Bearer ")) {
-                    const verification = authSecurity.JWTService.verify(authHeader.slice(7));
-                    if (!verification.valid) {
-                        sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
-                        return;
-                    }
-                    const guard = authSecurity.rbacGuard(["admin", "compliance_officer"])(verification.payload);
-                    if (!guard.authorized) {
-                        sendError(res, 403, guard.error);
-                        return;
-                    }
+                const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+                const verification = authSecurity.JWTService.verify(token);
+                if (!verification.valid) {
+                    sendError(res, 401, verification.error || "Unauthorized", { "WWW-Authenticate": "Bearer" });
+                    return;
+                }
+                const guard = authSecurity.rbacGuard(["admin", "compliance_officer"])(verification.payload);
+                if (!guard.authorized) {
+                    sendError(res, 403, guard.error);
+                    return;
                 }
                 const jobName = pathname.slice("/api/jobs/".length, -"/trigger".length);
                 try {
@@ -1755,6 +1777,10 @@ const server = http.createServer((req, res) => {
                 sendMethodNotAllowed(res, req.method, pathname, ALLOWED_METHODS_BY_ROUTE[pathname]);
                 return;
             }
+            if (pathname.startsWith("/api/jobs/") && pathname.endsWith("/trigger")) {
+                sendMethodNotAllowed(res, req.method, pathname, ["POST"]);
+                return;
+            }
             if (pathname.startsWith("/api/auth/oauth/") && pathname.length > "/api/auth/oauth/".length) {
                 sendMethodNotAllowed(res, req.method, pathname, ["GET"]);
                 return;
@@ -1850,11 +1876,12 @@ server.on("upgrade", (req, socket, head) => {
 // Start listening if run directly
 if (require.main === module) {
     server.listen(PORT, HOST, () => {
+        const displayHost = HOST === "0.0.0.0" ? "localhost" : HOST;
         console.log("====================================================");
-        console.log(`🛡️  PrivacyGuard Universal Engine Running on http://${HOST}:${PORT}`);
-        console.log(`👉 Web Application:     http://${HOST}:${PORT}/`);
-        console.log(`👉 React SPA (/app):    http://${HOST}:${PORT}/app`);
-        console.log(`👉 RESTful Scans API:   http://${HOST}:${PORT}/api/v1/scans`);
+        console.log(`🛡️  PrivacyGuard Universal Engine Running on http://${displayHost}:${PORT} (bound to ${HOST}:${PORT})`);
+        console.log(`👉 Web Application:     http://${displayHost}:${PORT}/`);
+        console.log(`👉 React SPA (/app):    http://${displayHost}:${PORT}/app`);
+        console.log(`👉 RESTful Scans API:   http://${displayHost}:${PORT}/api/v1/scans`);
         console.log(`👉 Environment:         ${NODE_ENV} (Secret: ${maskSecret(APP_SECRET_KEY)})`);
         console.log(`👉 Press CTRL+C to stop the server.`);
         console.log("====================================================");
@@ -1862,6 +1889,7 @@ if (require.main === module) {
 }
 
 server.createScansExpressRouter = createScansExpressRouter;
+server.paymentGateway = paymentGateway;
 server.detectPII = detectPII;
 server.calculateRisk = calculateRisk;
 server.analyzePurpose = analyzePurpose;

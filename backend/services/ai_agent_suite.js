@@ -548,61 +548,65 @@ class ToolExecutor {
     static inspect_pii_entities({ text }) {
         const src = typeof text === "string" ? text : "";
         const found = [];
+        const seen = new Set();
+        const addMatch = (type, label, value, risk) => {
+            const key = `${type}:${value}`;
+            if (seen.has(key)) return;
+            seen.add(key);
+            found.push({ type, label, value, risk });
+        };
 
         // Bank Account (match before Aadhaar so explicit bank accounts are prioritized)
-        const bankMatch = src.match(/\b(?:bank\s*(?:account|acc|a\/c)?|account|acc|a\/c)[\s#:]*([0-9]{4}[\s-]?[0-9]{4}[\s-]?[0-9]{3,8}|[0-9]{9,18})\b/i);
-        if (bankMatch) {
-            found.push({ type: "bank_account", label: "Bank Account Number", value: bankMatch[1], risk: 30 });
+        const bankMatches = [...src.matchAll(/\b(?:bank\s*(?:account|acc|a\/c)?|account|acc|a\/c)[\s#:]*([0-9]{4}[\s-]?[0-9]{4}[\s-]?[0-9]{3,8}|[0-9]{9,18})\b/gi)];
+        for (const m of bankMatches) {
+            addMatch("bank_account", "Bank Account Number", m[1], 30);
         }
         // IFSC Code
-        const ifscMatch = src.match(/\b[A-Z]{4}0[A-Z0-9]{6}\b/);
-        if (ifscMatch) {
-            found.push({ type: "ifsc", label: "IFSC Code", value: ifscMatch[0], risk: 10 });
+        for (const m of src.matchAll(/\b[A-Z]{4}0[A-Z0-9]{6}\b/g)) {
+            addMatch("ifsc", "IFSC Code", m[0], 10);
         }
-        // Aadhaar
-        const aadhaarMatch = src.match(/\b[2-9]\d{3}\s?\d{4}\s?\d{4}\b/);
-        if (aadhaarMatch && (!bankMatch || !bankMatch[0].includes(aadhaarMatch[0]))) {
-            found.push({ type: "aadhaar", label: "Aadhaar Number", value: aadhaarMatch[0], risk: 35 });
+        // Aadhaar (exclude spans inside explicit bank account matches)
+        for (const m of src.matchAll(/\b[2-9]\d{3}\s?\d{4}\s?\d{4}\b/g)) {
+            if (!bankMatches.some(bm => bm[0].includes(m[0]))) {
+                addMatch("aadhaar", "Aadhaar Number", m[0], 35);
+            }
         }
         // PAN Card
-        const panMatch = src.match(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/);
-        if (panMatch) {
-            found.push({ type: "pan", label: "PAN Card Number", value: panMatch[0], risk: 30 });
+        for (const m of src.matchAll(/\b[A-Z]{5}[0-9]{4}[A-Z]\b/g)) {
+            addMatch("pan", "PAN Card Number", m[0], 30);
         }
         // Payment Card
-        const cardMatch = src.match(/\b(?:\d{4}[-\s]?){3}\d{4}\b/);
-        if (cardMatch) {
-            found.push({ type: "card", label: "Credit / Debit Card", value: cardMatch[0], risk: 35 });
+        for (const m of src.matchAll(/\b(?:\d{4}[-\s]?){3}\d{4}\b/g)) {
+            addMatch("card", "Credit / Debit Card", m[0], 35);
         }
-        // Email (must check before UPI so standard .com/.local/.org emails are classified as email)
-        const emailMatch = src.match(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/);
-        if (emailMatch) {
-            found.push({ type: "email", label: "Email Address", value: emailMatch[0], risk: 15 });
+        // Email (checked before UPI so domain emails are classified as email)
+        const emailSet = new Set();
+        for (const m of src.matchAll(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g)) {
+            emailSet.add(m[0]);
+            addMatch("email", "Email Address", m[0], 15);
         }
-        // UPI (exclude domain emails already matched as email)
-        const upiMatch = src.match(/\b[a-zA-Z0-9.\-_]{2,64}@(?!company\.com|example\.com|gmail\.com|yahoo\.com|outlook\.com)[a-zA-Z0-9.\-_]{2,32}\b/);
-        if (upiMatch && (!emailMatch || upiMatch[0] !== emailMatch[0])) {
-            found.push({ type: "upi", label: "UPI ID / VPA", value: upiMatch[0], risk: 25 });
+        // UPI
+        for (const m of src.matchAll(/\b[a-zA-Z0-9.\-_]{2,64}@(?!company\.com|example\.com|gmail\.com|yahoo\.com|outlook\.com)[a-zA-Z0-9.\-_]{2,32}\b/g)) {
+            if (!emailSet.has(m[0])) {
+                addMatch("upi", "UPI ID / VPA", m[0], 25);
+            }
         }
         // Phone
-        const phoneMatch = src.match(/(?:\+91[\-\s]?)?[6-9]\d{9}\b/);
-        if (phoneMatch) {
-            found.push({ type: "phone", label: "Mobile Phone Number", value: phoneMatch[0], risk: 20 });
+        for (const m of src.matchAll(/(?:\+91[\-\s]?)?[6-9]\d{9}\b/g)) {
+            addMatch("phone", "Mobile Phone Number", m[0], 20);
         }
         // Account Balance
-        const balanceMatch = src.match(/(?:available\s+balance|balance)[\s#:]*(?:₹|Rs\.?|INR)?\s?[\d,]+(?:\.\d{2})?/i);
-        if (balanceMatch) {
-            found.push({ type: "balance", label: "Account Balance", value: balanceMatch[0], risk: 25 });
+        for (const m of src.matchAll(/(?:available\s+balance|balance)[\s#:]*(?:₹|Rs\.?|INR)?\s?[\d,]+(?:\.\d{2})?/gi)) {
+            addMatch("balance", "Account Balance", m[0], 25);
         }
         // Amount (excluding balance capture)
-        const amountMatch = src.replace(/(?:available\s+balance|balance)[\s#:]*(?:₹|Rs\.?|INR)?\s?[\d,]+(?:\.\d{2})?/gi, "").match(/(?:₹|Rs\.?|INR)\s?[\d,]+(?:\.\d{2})?/i);
-        if (amountMatch) {
-            found.push({ type: "amount", label: "Transaction Amount", value: amountMatch[0], risk: 10 });
+        const withoutBalance = src.replace(/(?:available\s+balance|balance)[\s#:]*(?:₹|Rs\.?|INR)?\s?[\d,]+(?:\.\d{2})?/gi, "");
+        for (const m of withoutBalance.matchAll(/(?:₹|Rs\.?|INR)\s?[\d,]+(?:\.\d{2})?/gi)) {
+            addMatch("amount", "Transaction Amount", m[0], 10);
         }
         // Name (explicit label)
-        const nameMatch = src.match(/\b(?:Name|Candidate|Account\s*Holder)[\s:]+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/);
-        if (nameMatch) {
-            found.push({ type: "name", label: "Person Name", value: nameMatch[1], risk: 10 });
+        for (const m of src.matchAll(/\b(?:Name|Candidate|Account\s*Holder)[\s:]+([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/g)) {
+            addMatch("name", "Person Name", m[1], 10);
         }
 
         return { total_detected: found.length, entities: found };
@@ -640,6 +644,7 @@ class ToolExecutor {
         applyPattern("balance", /(?:available\s+balance|balance)[\s#:]*(?:₹|Rs\.?|INR)?\s?[\d,]+(?:\.\d{2})?/gi, "[REDACTED BALANCE]");
         applyPattern("ifsc", /\b[A-Z]{4}0[A-Z0-9]{6}\b/g, "[REDACTED IFSC]");
         applyPattern("amount", /(?:₹|Rs\.?|INR)\s?[\d,]+(?:\.\d{2})?/gi, "[REDACTED AMOUNT]");
+        applyPattern("name", /\b((?:Name|Candidate|Account\s*Holder)[\s:]+)([A-Z][a-z]+(?:\s+[A-Z][a-z]+){0,2})\b/g, "$1[REDACTED NAME]");
 
         return { protected_text: result, protected_count: count };
     }
@@ -680,6 +685,96 @@ class PrivacyGuardAutonomousAgent {
         this.costMonitor = options.costMonitor || new TokenCostMonitor();
         this.promptEngine = options.promptEngine || new PromptEngineeringEngine({ costMonitor: this.costMonitor });
         this.availableTools = PRIVACY_GUARD_TOOLS;
+    }
+
+    /**
+     * Optional live LLM function-calling planner (OpenAI `tools` / Gemini `functionDeclarations`)
+     * invoked when OPENAI_API_KEY or GEMINI_API_KEY is configured. Returns tool decisions or null.
+     */
+    async _planProtectTypesWithLLM(safeText, purpose, entities, policyChunk) {
+        const openaiKey = process.env.OPENAI_API_KEY;
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!openaiKey && !geminiKey) return null;
+        if (typeof fetch !== "function") return null;
+
+        const plannerMessages = [
+            { role: "system", content: this.promptEngine.systemPersona },
+            {
+                role: "user",
+                content: `Purpose: ${purpose}\nPolicy: ${policyChunk.content}\nDetected entities: ${JSON.stringify(entities)}\nCall apply_redaction with items_to_protect.`
+            }
+        ];
+
+        if (openaiKey) {
+            try {
+                const model = process.env.OPENAI_MODEL || "gpt-4o-mini";
+                const resp = await fetch("https://api.openai.com/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${openaiKey}`
+                    },
+                    body: JSON.stringify({
+                        model,
+                        temperature: 0,
+                        messages: plannerMessages,
+                        tools: this.availableTools.map(t => ({ type: "function", function: t })),
+                        tool_choice: { type: "function", function: { name: "apply_redaction" } }
+                    })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const toolCall = data.choices?.[0]?.message?.tool_calls?.[0];
+                    if (toolCall && toolCall.function?.arguments) {
+                        const parsedArgs = JSON.parse(toolCall.function.arguments);
+                        if (Array.isArray(parsedArgs.items_to_protect)) {
+                            this.costMonitor.trackUsage(
+                                plannerMessages.map(m => m.content).join("\n"),
+                                toolCall.function.arguments,
+                                model,
+                                data.usage
+                            );
+                            return { engine: "openai_function_calling", items_to_protect: parsedArgs.items_to_protect };
+                        }
+                    }
+                }
+            } catch (_) {
+                // Fall back to deterministic policy planner
+            }
+        }
+
+        if (geminiKey) {
+            try {
+                const model = "gemini-2.0-flash";
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiKey}`;
+                const resp = await fetch(url, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        systemInstruction: { parts: [{ text: this.promptEngine.systemPersona }] },
+                        contents: [{ role: "user", parts: [{ text: plannerMessages[1].content }] }],
+                        tools: [{ functionDeclarations: this.availableTools }],
+                        generationConfig: { temperature: 0.0 }
+                    })
+                });
+                if (resp.ok) {
+                    const data = await resp.json();
+                    const fnCall = data.candidates?.[0]?.content?.parts?.find(p => p.functionCall)?.functionCall;
+                    if (fnCall && fnCall.args && Array.isArray(fnCall.args.items_to_protect)) {
+                        this.costMonitor.trackUsage(
+                            plannerMessages[1].content,
+                            JSON.stringify(fnCall.args),
+                            model
+                        );
+                        return { engine: "gemini_function_calling", items_to_protect: fnCall.args.items_to_protect };
+                    }
+                }
+            } catch (_) {
+                // Fall back to deterministic policy planner
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -736,18 +831,28 @@ class PrivacyGuardAutonomousAgent {
             observation: `Matched Policy: "${policyChunk.title}" (Relevance: ${policyChunk.similarityScore || 0.95})`
         });
 
-        // Step 4: Policy Reasoning + Tool Call -> apply_redaction
+        // Step 4: Policy Reasoning (optional LLM function-calling planner + deterministic policy fallback) -> Tool Call apply_redaction
         const keepTypes = PURPOSE_KEEP_RULES[purpose] !== undefined
             ? PURPOSE_KEEP_RULES[purpose]
             : (Array.isArray(policyChunk.keep_types) ? policyChunk.keep_types : []);
 
-        const protectTypes = Array.from(
+        const deterministicProtectTypes = Array.from(
             new Set(
                 inspectionResult.entities
                     .map(e => e.type)
                     .filter(type => !keepTypes.includes(type))
             )
         );
+        const llmPlanned = await this._planProtectTypesWithLLM(
+            sanitized.safeText,
+            purpose,
+            inspectionResult.entities,
+            policyChunk
+        );
+        const protectTypes = llmPlanned
+            ? Array.from(new Set([...deterministicProtectTypes, ...llmPlanned.items_to_protect]))
+            : deterministicProtectTypes;
+        const planningEngine = llmPlanned ? llmPlanned.engine : "deterministic_policy_engine";
 
         trace.push({
             step: 4,
@@ -821,6 +926,7 @@ class PrivacyGuardAutonomousAgent {
         return {
             success: true,
             purpose,
+            planning_engine: planningEngine,
             injection_neutralized: sanitized.injectionDetected,
             policy_applied: {
                 id: policyChunk.id,

@@ -8,6 +8,8 @@
     // Current state: 'signin' | 'signup' | 'oauth'
     let authMode = "signin";
     let activeOAuthProvider = null;
+    let pendingOAuthState = null;
+    let pendingOAuthConfigured = false;
 
     // DOM Elements
     let overlay = null;
@@ -26,63 +28,31 @@
         linkedin: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 8.76a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3m1.37 9.74v-8.37H5.09v8.37h2.74z"/></svg>`
     };
 
-    // Social Provider Profiles & Configurations
+    // Social Provider Metadata (Client IDs & Auth URLs are issued dynamically by /api/auth/oauth/:provider)
     const SOCIAL_PROVIDERS = {
         Google: {
             name: "Google",
             brandColor: "#4285F4",
-            authUrl: "https://accounts.google.com/o/oauth2/v2/auth?client_id=1084293847291-privacyguard.apps.googleusercontent.com&redirect_uri=http://127.0.0.1:8000/api/auth/oauth/callback&response_type=code&scope=openid%20email%20profile&state=google_auth",
-            directUrl: "https://accounts.google.com/",
             icon: ICONS.google,
-            defaultUser: {
-                username: "prabhas",
-                name: "Prabhas Raju",
-                email: "shanmukha.saiprabhas.s83@kalvium.community",
-                provider: "Google",
-                badge: "Google OAuth 2.0 Identity"
-            }
+            badge: "Google OAuth 2.0 Identity"
         },
         GitHub: {
             name: "GitHub",
             brandColor: "#24292F",
-            authUrl: "https://github.com/login/oauth/authorize?client_id=privacyguard-github-oauth&redirect_uri=http://127.0.0.1:8000/api/auth/oauth/callback&scope=read:user%20user:email&state=github_auth",
-            directUrl: "https://github.com/login",
             icon: ICONS.github,
-            defaultUser: {
-                username: "PRABHASRAJU14",
-                name: "PRABHASRAJU14",
-                email: "prabhasraju14@github.com",
-                provider: "GitHub",
-                badge: "GitHub Developer OAuth"
-            }
+            badge: "GitHub Developer OAuth"
         },
         Apple: {
             name: "Apple",
             brandColor: "#000000",
-            authUrl: "https://appleid.apple.com/auth/authorize?client_id=com.privacyguard.client&redirect_uri=http://127.0.0.1:8000/api/auth/oauth/callback&response_type=code&scope=name%20email&state=apple_auth",
-            directUrl: "https://appleid.apple.com/",
             icon: ICONS.apple,
-            defaultUser: {
-                username: "prabhas_apple",
-                name: "Prabhas Raju",
-                email: "prabhas.raju@privaterelay.appleid.com",
-                provider: "Apple",
-                badge: "Apple ID Private Relay"
-            }
+            badge: "Apple ID Private Relay"
         },
         LinkedIn: {
             name: "LinkedIn",
             brandColor: "#0A66C2",
-            authUrl: "https://www.linkedin.com/oauth/v2/authorization?client_id=privacyguard-linkedin-oauth&redirect_uri=http://127.0.0.1:8000/api/auth/oauth/callback&response_type=code&scope=r_liteprofile%20r_emailaddress&state=linkedin_auth",
-            directUrl: "https://www.linkedin.com/login",
             icon: ICONS.linkedin,
-            defaultUser: {
-                username: "prabhas_linkedin",
-                name: "Prabhas Raju",
-                email: "prabhas.raju@linkedin.com",
-                provider: "LinkedIn",
-                badge: "LinkedIn Professional Network"
-            }
+            badge: "LinkedIn Professional Network"
         }
     };
 
@@ -302,20 +272,20 @@
 
                 <div class="pg-oauth-profile-card">
                     <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                        <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #818cf8; font-weight: 700;">${p.defaultUser.badge}</span>
-                        <span style="font-size: 11px; color: #10b981;">✓ Ready</span>
+                        <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #818cf8; font-weight: 700;">${p.badge}</span>
+                        <span style="font-size: 11px; color: #10b981;">${pendingOAuthConfigured ? "✓ Live OAuth" : "✓ CSRF State Ready"}</span>
                     </div>
-                    <div style="font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 2px;">
-                        ${p.defaultUser.name}
+                    <div style="font-size: 13px; font-weight: 600; color: #fff; margin-bottom: 2px;">
+                        Anti-CSRF State: <code style="color:#93c5fd;">${pendingOAuthState ? pendingOAuthState.slice(0, 12) + "..." : "unavailable"}</code>
                     </div>
-                    <div style="font-size: 12px; color: #94a3b8; font-family: monospace;">
-                        ${p.defaultUser.email}
+                    <div style="font-size: 12px; color: #94a3b8;">
+                        ${pendingOAuthConfigured ? "Complete sign-in in the provider popup." : "Sandbox OAuth mode: verifies server state token via /api/auth/oauth/callback."}
                     </div>
                 </div>
 
                 <div class="pg-oauth-actions">
                     <button type="button" class="pg-auth-submit-btn" id="pgConfirmOAuthBtn">
-                        ✓ Sign In as ${p.defaultUser.name} (${p.name})
+                        ✓ Complete ${p.name} OAuth Callback
                     </button>
                     <button type="button" class="pg-btn-secondary" id="pgCancelOAuthBtn">
                         ← Back to Sign In / Sign Up
@@ -324,7 +294,12 @@
             `;
 
             document.getElementById("pgConfirmOAuthBtn").addEventListener("click", () => {
-                onAuthSuccess(p.defaultUser);
+                if (!pendingOAuthState) {
+                    showError("OAuth initialization failed: server CSRF state missing.");
+                    return;
+                }
+                const cbUrl = `/api/auth/oauth/callback?state=${encodeURIComponent(pendingOAuthState)}&code=sandbox_code&provider=${encodeURIComponent(p.name.toLowerCase())}`;
+                window.open(cbUrl, `pg_${p.name.toLowerCase()}_cb`, "width=500,height=520,status=yes");
             });
 
             document.getElementById("pgCancelOAuthBtn").addEventListener("click", () => {
@@ -514,54 +489,59 @@
         }
     }
 
-    // Social Login Handler — Fetches Server Anti-CSRF State & Opens Provider Portal
+    // Social Login Handler — Fetches Server Anti-CSRF State & Opens Provider Portal when configured
     async function handleSocialLogin(provider) {
         const config = SOCIAL_PROVIDERS[provider];
         if (!config) return;
 
-        let targetUrl = config.authUrl || config.directUrl;
+        pendingOAuthState = null;
+        pendingOAuthConfigured = false;
+        let targetUrl = null;
         try {
             const resp = await fetch(`/api/auth/oauth/${encodeURIComponent(provider.toLowerCase())}`);
             if (resp.ok) {
                 const oauthData = await resp.json();
-                if (oauthData.authUrl) targetUrl = oauthData.authUrl;
+                pendingOAuthState = oauthData.state || null;
+                pendingOAuthConfigured = Boolean(oauthData.configured);
+                targetUrl = oauthData.authUrl || null;
             }
         } catch (e) {}
 
-        // 1. Open the Provider Portal in a dedicated OAuth popup
-        try {
-            const popupWidth = 540;
-            const popupHeight = 650;
-            const left = Math.max(0, (window.innerWidth - popupWidth) / 2);
-            const top = 100;
-            window.open(targetUrl, `pg_${provider.toLowerCase()}_oauth`, `width=${popupWidth},height=${popupHeight},top=${top},left=${left},status=yes,scrollbars=yes`);
-        } catch (e) {
-            console.warn("[PrivacyGuard] Popup blocked, using in-modal flow", e);
+        if (pendingOAuthConfigured && targetUrl) {
+            try {
+                const popupWidth = 540;
+                const popupHeight = 650;
+                const left = Math.max(0, (window.innerWidth - popupWidth) / 2);
+                const top = 100;
+                window.open(targetUrl, `pg_${provider.toLowerCase()}_oauth`, `width=${popupWidth},height=${popupHeight},top=${top},left=${left},status=yes,scrollbars=yes`);
+            } catch (e) {
+                console.warn("[PrivacyGuard] Popup blocked, using in-modal flow", e);
+            }
         }
 
-        // 2. Switch Modal to the Interactive OAuth View for this Provider
         renderMode("oauth", provider);
     }
 
     // Success Callback
     function onAuthSuccess(user) {
-        // Issue JWT token asynchronously for server-side verification
-        try {
-            fetch("/api/auth/jwt/sign", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    id: user.username || "usr-1",
-                    username: user.username,
-                    role: user.role || "compliance_officer"
-                })
-            }).then(r => r.json()).then(res => {
-                if (res.token) {
-                    user.token = res.token;
-                    localStorage.setItem("privacyguard_active_user", JSON.stringify(user));
-                }
-            }).catch(() => {});
-        } catch (e) {}
+        if (!user.token) {
+            try {
+                fetch("/api/auth/jwt/sign", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        id: user.username || "usr-1",
+                        username: user.username,
+                        role: user.role || "user"
+                    })
+                }).then(r => r.json()).then(res => {
+                    if (res.token) {
+                        user.token = res.token;
+                        localStorage.setItem("privacyguard_active_user", JSON.stringify(user));
+                    }
+                }).catch(() => {});
+            } catch (e) {}
+        }
 
         localStorage.setItem("privacyguard_active_user", JSON.stringify(user));
         closeAuthModal();

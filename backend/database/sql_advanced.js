@@ -301,9 +301,76 @@ class RelationalSQLStore {
     }
 
     /**
+     * Returns an initialized PostgreSQL pg.Pool when DATABASE_URL is a postgres URI and `pg` is installed.
+     */
+    getPostgresPool() {
+        const dbUrl = process.env.DATABASE_URL || "";
+        if (!dbUrl.startsWith("postgres://") && !dbUrl.startsWith("postgresql://")) {
+            return null;
+        }
+        try {
+            const { Pool } = require("pg");
+            if (!this._pgPool) {
+                this._pgPool = new Pool({ connectionString: dbUrl });
+            }
+            return this._pgPool;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    /**
+     * Initializes PostgreSQL relational tables & seed data (idempotent) when running against live Postgres.
+     */
+    async ensurePostgresSchema(pgPool) {
+        if (this._pgSchemaReady) return;
+        const client = await pgPool.connect();
+        try {
+            await client.query(`
+                CREATE TABLE IF NOT EXISTS users (
+                    id SERIAL PRIMARY KEY,
+                    name VARCHAR(100) NOT NULL,
+                    email VARCHAR(150) UNIQUE NOT NULL,
+                    quota INTEGER NOT NULL DEFAULT 100
+                );
+                CREATE TABLE IF NOT EXISTS purposes (
+                    id SERIAL PRIMARY KEY,
+                    code VARCHAR(80) UNIQUE NOT NULL,
+                    name VARCHAR(120) NOT NULL,
+                    max_retention_days INTEGER NOT NULL DEFAULT 30
+                );
+                CREATE TABLE IF NOT EXISTS scans (
+                    id SERIAL PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id),
+                    purpose_id INTEGER NOT NULL REFERENCES purposes(id),
+                    risk_score INTEGER NOT NULL,
+                    status VARCHAR(30) NOT NULL DEFAULT 'COMPLETED',
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS audit_logs (
+                    id SERIAL PRIMARY KEY,
+                    scan_id INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+                    action VARCHAR(60) NOT NULL,
+                    receipt_hash VARCHAR(128) NOT NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                );
+                INSERT INTO users (id, name, email, quota)
+                VALUES (1, 'Prabhas Raju', 'prabhas@privacyguard.local', 100)
+                ON CONFLICT (id) DO NOTHING;
+                INSERT INTO purposes (id, code, name, max_retention_days)
+                VALUES (10, 'expense_reimbursement', 'Expense Reimbursement', 30)
+                ON CONFLICT (id) DO NOTHING;
+            `);
+            this._pgSchemaReady = true;
+        } finally {
+            client.release();
+        }
+    }
+
+    /**
      * PostgreSQL `pg` Pool ACID Transaction pattern (`BEGIN` -> `COMMIT` / `ROLLBACK`).
      */
-    async executePostgresTransaction(pgPool, { userId, purposeId, riskScore, receiptHash }) {
+    async executePostgresTransaction(pgPool, { userId, purposeId, riskScore, receiptHash, simulateFailure = false }) {
         const client = await pgPool.connect();
         try {
             await client.query("BEGIN");
@@ -319,6 +386,9 @@ class RelationalSQLStore {
                 [userId, purposeId, riskScore]
             );
             const scanId = scanRes.rows[0].id;
+            if (simulateFailure) {
+                throw new Error("Simulated failure before audit_logs commit (testing PostgreSQL ROLLBACK)");
+            }
             await client.query(
                 "INSERT INTO audit_logs (scan_id, action, receipt_hash) VALUES ($1, 'PURPOSE_MINIMIZATION', $2)",
                 [scanId, receiptHash]

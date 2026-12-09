@@ -11,6 +11,7 @@
  */
 
 const crypto = require("crypto");
+const net = require("net");
 
 // ============================================================================
 // 1. CACHING WITH REDIS (0.4 pts)
@@ -28,7 +29,6 @@ class RedisCacheClient {
             evictions: 0
         };
 
-        // Optional real Redis driver integration when `redis` or `ioredis` is installed & REDIS_URL is set
         if (this.redisUrl) {
             try {
                 const Redis = require("ioredis");
@@ -42,6 +42,59 @@ class RedisCacheClient {
     }
 
     /**
+     * Zero-dependency RESP2 TCP command sender for native Redis connectivity when REDIS_URL is reachable.
+     */
+    _sendRespCommand(args, timeoutMs = 400) {
+        if (!this.redisUrl || !this.redisUrl.startsWith("redis://")) {
+            return Promise.resolve(null);
+        }
+        return new Promise((resolve) => {
+            try {
+                const parsed = new URL(this.redisUrl);
+                const host = parsed.hostname || "127.0.0.1";
+                const port = parseInt(parsed.port || "6379", 10);
+                const socket = net.createConnection({ host, port });
+                let buffer = "";
+                const timer = setTimeout(() => {
+                    socket.destroy();
+                    resolve(null);
+                }, timeoutMs);
+
+                const respPayload = `*${args.length}\r\n` +
+                    args.map(a => {
+                        const s = String(a);
+                        return `$${Buffer.byteLength(s, "utf8")}\r\n${s}\r\n`;
+                    }).join("");
+
+                socket.on("connect", () => socket.write(respPayload));
+                socket.on("data", (chunk) => {
+                    buffer += chunk.toString("utf8");
+                    if (buffer.includes("\r\n")) {
+                        clearTimeout(timer);
+                        socket.end();
+                        this.mode = "redis_tcp";
+                        if (buffer.startsWith("+")) return resolve(buffer.slice(1).split("\r\n")[0]);
+                        if (buffer.startsWith(":")) return resolve(parseInt(buffer.slice(1).split("\r\n")[0], 10));
+                        if (buffer.startsWith("$-1")) return resolve(null);
+                        if (buffer.startsWith("$")) {
+                            const lines = buffer.split("\r\n");
+                            return resolve(lines[1] ?? null);
+                        }
+                        resolve(null);
+                    }
+                });
+                socket.on("error", () => {
+                    clearTimeout(timer);
+                    socket.destroy();
+                    resolve(null);
+                });
+            } catch (_) {
+                resolve(null);
+            }
+        });
+    }
+
+    /**
      * Set a cached key with Time-To-Live (TTL) in seconds.
      */
     async setEx(key, ttlSeconds, value) {
@@ -49,9 +102,9 @@ class RedisCacheClient {
         if (this.externalClient && this.externalClient.status === "ready") {
             try {
                 await this.externalClient.setex(key, ttlSeconds, serialized);
-            } catch (_) {
-                // Fall back seamlessly to local cache store
-            }
+            } catch (_) {}
+        } else if (this.redisUrl) {
+            await this._sendRespCommand(["SETEX", key, ttlSeconds, serialized]);
         }
         const expiresAt = Date.now() + ttlSeconds * 1000;
         this.store.set(key, { value: serialized, expiresAt });
@@ -68,14 +121,14 @@ class RedisCacheClient {
                 const remoteVal = await this.externalClient.get(key);
                 if (remoteVal !== null) {
                     this.stats.hits++;
-                    try {
-                        return JSON.parse(remoteVal);
-                    } catch {
-                        return remoteVal;
-                    }
+                    try { return JSON.parse(remoteVal); } catch { return remoteVal; }
                 }
-            } catch (_) {
-                // Fall through to local TTL store
+            } catch (_) {}
+        } else if (this.redisUrl && !this.store.has(key)) {
+            const tcpVal = await this._sendRespCommand(["GET", key]);
+            if (tcpVal !== null) {
+                this.stats.hits++;
+                try { return JSON.parse(tcpVal); } catch { return tcpVal; }
             }
         }
 
@@ -105,6 +158,8 @@ class RedisCacheClient {
             try {
                 await this.externalClient.del(key);
             } catch (_) {}
+        } else if (this.redisUrl) {
+            await this._sendRespCommand(["DEL", key]);
         }
         return this.store.delete(key) ? 1 : 0;
     }
@@ -203,9 +258,11 @@ class ThirdPartyComplianceClient {
 // 3. PAYMENT GATEWAY INTEGRATION (0.5 pts)
 // ============================================================================
 class PaymentGatewayService {
-    constructor() {
-        this.stripeSecretKey = process.env.STRIPE_SECRET_KEY || "sk_test_privacyguard_demo_key";
-        this.webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || "whsec_privacyguard_webhook_secret";
+    constructor(options = {}) {
+        this.stripeSecretKey = options.stripeSecretKey ?? (process.env.STRIPE_SECRET_KEY || "");
+        this.webhookSecretConfigured = Boolean(options.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET);
+        // Ephemeral runtime secret used only for local sandbox/test signature verification when STRIPE_WEBHOOK_SECRET is unset
+        this.webhookSecret = options.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET || crypto.randomBytes(24).toString("hex");
         this.plans = {
             free: { id: "price_free", name: "PrivacyGuard Free Tier", amountINR: 0 },
             pro: { id: "price_pro_monthly", name: "PrivacyGuard Pro (Unlimited Scans)", amountINR: 49900 },
@@ -214,16 +271,13 @@ class PaymentGatewayService {
     }
 
     /**
-     * Creates a Stripe Checkout Session (live Stripe API when real key configured, or structured test session).
+     * Creates a Stripe Checkout Session (live Stripe API when STRIPE_SECRET_KEY is configured, or local sandbox session).
      */
     async createCheckoutSession(userId, planCode = "pro", customerEmail = "user@privacyguard.local") {
         const plan = this.plans[planCode];
         if (!plan) throw new Error(`Invalid subscription plan: ${planCode}`);
 
-        const hasLiveStripeKey =
-            this.stripeSecretKey &&
-            this.stripeSecretKey !== "sk_test_privacyguard_demo_key" &&
-            typeof fetch === "function";
+        const hasLiveStripeKey = Boolean(this.stripeSecretKey) && typeof fetch === "function";
 
         if (hasLiveStripeKey && plan.amountINR > 0) {
             try {
